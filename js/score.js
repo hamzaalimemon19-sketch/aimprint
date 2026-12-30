@@ -1,6 +1,7 @@
 // Turns raw measurements into shots, percentages and advice. Pure functions.
 import { pickShots } from './audio.js';
 import { MARK, MARK_SIDE } from './vision.js';
+import { movement } from './moves.js';
 
 const med = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const clamp = (v, a = 0, b = 100) => Math.max(a, Math.min(b, v));
@@ -120,8 +121,14 @@ const inside = (b, pad = 0) => {
   return inBox(b.head, pad) || b.head.y + b.head.h * 0.45 < pad;
 };
 export const onTarget = (b) => inside(b, PAD);
-/** How far the crosshair is from the head, in screen heights. Where the head was not seen, its usual place is used. */
-const headGap = (b) => { const h = b.head ?? { x: b.x, y: b.y - b.h * 0.41, w: 0, h: 0 }; return Math.hypot(h.x, h.y); };
+const away = (b) => Math.hypot(Math.max(0, Math.abs(b.x) - b.w / 2), Math.max(0, Math.abs(b.y) - b.h / 2));
+/** How far the crosshair is from the enemy, in screen heights. Zero anywhere on them: a body shot is as good as a head shot. */
+const gap = (b) => {
+  if (onTarget(b)) return 0;
+  if (!b.head) return away(b);
+  const top = b.head.y + b.head.h * 0.45, end = b.y + b.h / 2;
+  return Math.min(away(b.head), away({ x: b.x, w: b.w, y: (top + end) / 2, h: Math.max(0.001, end - top) }));
+};
 const PAD = 0.006; // about 6 pixels at 1080p, the width of the crosshair itself
 
 /** edits: Map of shot id -> 'hit' | 'miss' | 'gone', the player's own corrections. */
@@ -218,6 +225,8 @@ export function report(input, { game, threshold = 0.55, edits = {}, added = [] }
   for (const s of shots) { const b = bursts.at(-1); if (b && s.t - b.at(-1).t < 0.3) b.push(s); else bursts.push([s]); }
 
   const metrics = [
+    ...movement(raw, shots, game),
+    onBody(shots),
     headshots(shots),
     reaction(frames, shots),
     tracking(frames, shots),
@@ -246,37 +255,45 @@ export function report(input, { game, threshold = 0.55, edits = {}, added = [] }
 
 const blank = (id, name, need) => ({ id, name, score: null, value: null, need });
 
-/** Distance from the crosshair to the nearest enemy's head through the clip, about ten points a second. */
+/** Distance from the crosshair to the nearest enemy through the clip, about ten points a second. */
 function aimPath(frames) {
   const out = [];
   let last = -9;
   for (const f of frames) {
     if (f.t - last < 0.095) continue;
     last = f.t;
-    out.push({ t: f.t, d: f.target ? Math.min(0.3, headGap(f.target)) : null, on: !!f.target && inside(f.target, PAD) });
+    out.push({ t: f.t, d: f.target ? Math.min(0.3, gap(f.target)) : null, on: !!f.target && inside(f.target, PAD) });
   }
   return out;
 }
 
+/** Head or body, it all counts. */
+function onBody(shots) {
+  const name = 'On the enemy', need = 'Needs three or more shots with an enemy in view.';
+  const seen = shots.filter((s) => s.target && s.verdict !== 'unsure');
+  if (seen.length < 3) return blank('body', name, need);
+  const good = seen.filter((s) => s.on || s.verdict === 'hit'), v = pct(good.length, seen.length), off = seen.filter((s) => !good.includes(s));
+  return { id: 'body', name, big: `${v}%`, score: v, value: `${good.length} of ${seen.length} shots were on the head or body`, at: off.length ? off.reduce((a, b) => (gap(b.target) > gap(a.target) ? b : a)).t : undefined };
+}
+
+/** Shown for interest. It has no score, so aiming at the body never costs anything. */
 function headshots(shots) {
-  const name = 'Headshot aim', need = 'Needs three or more shots where the enemy’s head is in clear view.';
+  const name = 'Headshots', need = 'Needs three or more shots where the enemy’s head is in clear view.';
   const seen = shots.filter((s) => s.head !== null && s.verdict !== 'unsure');
   if (seen.length < 3) return blank('head', name, need);
-  const n = seen.filter((s) => s.head).length, v = pct(n, seen.length);
-  const far = seen.reduce((a, b) => (headGap(b.target) / b.target.h > headGap(a.target) / a.target.h ? b : a));
-  // Half your shots on the head is excellent in any game.
-  return { id: 'head', name, big: `${v}%`, score: clamp(Math.round(v * 2)), value: `${n} of ${seen.length} shots were on the head`, at: far.t };
+  const n = seen.filter((s) => s.head).length;
+  return { id: 'head', name, big: `${pct(n, seen.length)}%`, score: null, value: `${n} of ${seen.length} shots. A bonus, not part of your aim score` };
 }
 
 /** Are the shots alike? Spread of the aim error from shot to shot, measured in enemy heights so range does not matter. */
 function consistency(shots, bursts) {
   const name = 'Consistency', need = 'Needs six or more shots with an enemy in view.';
-  const list = shots.filter((s) => s.target && s.verdict !== 'unsure').map((s) => ({ t: s.t, e: Math.min(1.5, headGap(s.target) / s.target.h) }));
+  const list = shots.filter((s) => s.target && s.verdict !== 'unsure').map((s) => ({ t: s.t, e: s.verdict === 'hit' ? 0 : Math.min(1.5, gap(s.target) / s.target.h) }));
   if (list.length < 6) return blank('steady', name, need);
   const v = list.map((l) => l.e).sort((a, b) => a - b), q = (p) => v[Math.min(v.length - 1, Math.floor(p * v.length))];
   const spread = q(0.8) - q(0.2), mid = q(0.5);
-  const score = Math.round(clamp(100 - spread * 130));
-  return { id: 'steady', name, big: `${score}`, unit: '/100', score, value: `Aim varies by ${Math.round(spread * 100)}% of an enemy’s height`, at: list.reduce((a, b) => (Math.abs(b.e - mid) > Math.abs(a.e - mid) ? b : a)).t };
+  const score = Math.round(clamp(100 - spread * 100));
+  return { id: 'steady', name, big: `${score}`, unit: '/100', score, value: spread < 0.01 ? 'Your shots land alike' : `Aim varies by ${Math.round(spread * 100)}% of an enemy’s height`, at: list.reduce((a, b) => (Math.abs(b.e - mid) > Math.abs(a.e - mid) ? b : a)).t };
 }
 
 function tracking(frames, shots) {
@@ -293,21 +310,22 @@ function tracking(frames, shots) {
   return { id: 'tracking', name, big: `${v}%`, score: clamp(Math.round(v * 1.25)), value: 'of the fight with your crosshair on them', at: times[times.length >> 1] };
 }
 
-const headY = (b) => b.head?.y ?? b.y - b.h * 0.41;
+/** How far above (+) or below (-) them the crosshair is. Zero anywhere between head and feet. */
+const level = (b) => (b.y - b.h / 2 > 0 ? b.y - b.h / 2 : b.y + b.h / 2 < 0 ? b.y + b.h / 2 : 0);
 function placement(frames) {
   const name = 'Crosshair placement', need = 'Needs at least two enemies coming into view.';
   const offs = [];
   let last = -9;
   for (const f of frames) {
     if (!f.target) continue;
-    if (f.t - last > 0.7) offs.push({ t: f.t, v: Math.abs(headY(f.target)), raw: headY(f.target) });
+    if (f.t - last > 0.7) offs.push({ t: f.t, v: Math.abs(level(f.target)), raw: level(f.target) });
     last = f.t;
   }
   if (offs.length < 2) return blank('placement', name, need);
   const m = med(offs.map((o) => o.v)), dir = med(offs.map((o) => o.raw));
   const worst = offs.reduce((a, b) => (b.v > a.v ? b : a));
   const p = Math.round(m * 100);
-  return { id: 'placement', name, score: Math.round(clamp(105 - m * 700)), value: `${p}% of the screen ${dir > 0 ? 'above' : 'below'} head height`, dir: dir > 0 ? 'high' : 'low', at: worst.t };
+  return { id: 'placement', name, score: Math.round(clamp(105 - m * 700)), value: p < 1 ? 'Level with enemies as they appear' : `${p}% of the screen ${dir > 0 ? 'above' : 'below'} enemies as they appear`, dir: dir > 0 ? 'high' : 'low', at: worst.t };
 }
 
 function flicks(frames) {
@@ -396,11 +414,16 @@ function missPattern(shots) {
 
 const ADVICE = {
   tracking: ['Tracking', 'Your crosshair keeps slipping off enemies while you fight.', 'Move your crosshair at the enemy’s speed instead of chasing in small jumps. Match their movement with your own strafing, then make small corrections.', 'Ten minutes a day: follow a strafing bot without shooting, and only fire once you have stayed on it for a full second.'],
-  placement: ['Crosshair placement', 'You have to drag your aim a long way when an enemy appears.', 'Keep the crosshair at head height and on the edge of the next corner, so the enemy walks into it.', 'Play one match where your only goal is to never let the crosshair drop to the floor.'],
+  placement: ['Crosshair placement', 'You have to drag your aim a long way when an enemy appears.', 'Keep the crosshair at body or head height and on the edge of the next corner, so the enemy walks into it.', 'Play one match where your only goal is to never let the crosshair drop to the floor.'],
   flicks: ['Flicks', 'You swing past the enemy and have to pull back.', 'Snap most of the way, then finish with a small slow move. If you overshoot nearly every time, lower your sensitivity by about 10%.', 'Do 100 slow flicks between two static targets. Speed up only while you keep landing them.'],
   steadiness: ['Steadiness', 'Your aim shakes while you are shooting.', 'Loosen your grip and move from the arm for big turns, wrist for small ones. Stop moving before you fire in tactical games.', 'Hold your crosshair on a single point for 30 seconds while strafing left and right. Repeat five times.'],
   spray: ['Spray control', 'Your first shots land, then the spray drifts off.', 'Pull down smoothly from the third bullet on, or stop and reset after four or five shots at longer range.', 'Spray a full magazine at a wall, then do it again trying to keep every hole inside one spot. Ten magazines before you play.'],
-  head: ['Headshot aim', 'Most of your shots go at the body or legs.', 'Move with your crosshair at head height, so you only need to slide it sideways. Aim for the neck: recoil lifts it to the head.', 'Play one deathmatch where you only take shots at the head, even if you lose fights.'],
+  body: ['Getting on them', 'Too many of your shots are fired beside the enemy.', 'Get the crosshair onto any part of them first, then shoot. The chest is the easiest place to hit.', 'Play one deathmatch where you only fire once the crosshair is touching them.'],
+  still: ['Stopping to shoot', 'You are still moving as you fire, and bullets spread when you move in this game.', 'Tap the opposite direction key to stop dead, then shoot.', 'Strafe left, stop, one shot. Strafe right, stop, one shot. Do 50 of each.'],
+  moving: ['Moving in fights', 'You stand still in fights, which makes you easy to hit.', 'Strafe left and right while you shoot, and change direction at random.', 'Fight bots without ever letting go of the movement keys.'],
+  jumps: ['Jumping more', 'You stay on the ground for most of the fight.', 'Jump as you peek and as they aim at you, and keep your crosshair level in the air.', 'Play five rounds where you jump into every fight.'],
+  abilities: ['Using your abilities', 'You had abilities ready and didn’t use them.', 'Use one before you peek: a smoke, a flash or a scan makes the fight easier.', 'Play one match where your goal is to end every round with no abilities left.'],
+  builds: ['Building more', 'You had materials but built very little.', 'Put up a wall as soon as you are shot at, then a ramp to get height.', 'Ten minutes in Creative: wall, ramp, floor, turn, and again.'],
   steady: ['Consistency', 'Some shots are right on them and others are far off.', 'Take the same small pause before each shot. Fire when the crosshair is on them, not while it is still moving.', 'Shoot 50 single bullets at a target and only fire once the crosshair has fully stopped.'],
   reaction: ['Reaction time', 'You take a while to fire after an enemy appears.', 'Decide where the enemy will come from before you turn the corner, so you only need to click.', 'Use a reaction drill where targets pop up in random places. Aim for clean first shots, not speed alone.'],
 };

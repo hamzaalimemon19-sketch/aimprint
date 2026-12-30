@@ -17,7 +17,9 @@ Clips are never uploaded. Everything runs in the visitor's browser, so hosting i
 | Reads damage numbers | `js/numbers.js`, `js/digits.js`, `js/read.js` |
 | Turns jumpy sightings into one steady box per enemy | `js/track.js` |
 | Works out hits, skill scores and advice | `js/score.js` |
-| Draws the background | `js/rings.js` |
+| Finds jumps, moving or standing still, Valorant abilities and Fortnite building | `js/moves.js` |
+| Moves the wall of game logos in the background | `js/backdrop.js` |
+| Runs the 15-second aim test | `js/aimtest.js` |
 | The list of games | `js/games.js` |
 
 ## Run it on your computer
@@ -35,5 +37,7 @@ npm test
 ## Credits
 
 The enemy finder is a [YOLOX-nano](https://github.com/Megvii-BaseDetection/YOLOX) network (Apache 2.0) trained further for this project on drawn scenes with realistic and blocky characters, plus photos from [COCO](https://cocodataset.org) (see `tools/train-enemy.md`). It is stored as text in `models/` so that any web host will serve it, and runs with [ONNX Runtime Web](https://www.npmjs.com/package/onnxruntime-web) 1.17.3 (MIT). The demo clip is a match recorded for this project in [Xonotic](https://xonotic.org) (GPL v3 or later), as described in `tools/demo-clip.md`.
+
+The game names and logos in `logos/` belong to their owners and are only used to show which games the site works with. Most files come from [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) and other public icon collections, cropped and made smaller.
 
 Aimprint is not connected to any of the games or companies it names.

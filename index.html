@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aimprint: free aim checker for Fortnite, COD, CS2 and Valorant clips</title>
-<meta name="claude:search" content="Aimprint measures aim accuracy from a gameplay clip. Pick a shooter such as Fortnite, Call of Duty, Counter-Strike 2 or Valorant and drop in a video. Six boxes open to show enemy detection, ammo and kill reading, crosshair movement, gun sounds, shot matching, and a dashboard with accuracy, headshot aim, reaction time, tracking and consistency. Half white, half black look with calm ripples. Also known as an aim analyzer, FPS clip analyzer or aim coach.">
+<meta name="claude:search" content="Aimprint measures aim accuracy from a gameplay clip. Pick a shooter such as Fortnite, Call of Duty, Counter-Strike 2 or Valorant and drop in a video. The cover shows each game with its logo, over a moving wall of game logos. It gives a total accuracy, then percentages for aim, movement and tracking, with abilities in Valorant, building in Fortnite and jumps. Also has a 15-second aim test. Half white, half black look. Also known as an aim analyzer, FPS clip analyzer or aim coach.">
 <meta name="description" content="Free aim checker for shooters. Drop in a clip from Fortnite, Call of Duty, Counter-Strike 2, Valorant and more to get your accuracy percentage and what to improve.">
 <meta name="theme-color" content="#ffffff">
 <meta name="google-site-verification" content="A931Ar5EYTziVSI7oJF-vlgPS50-0jX_mMoxP2Utw-Y">
@@ -22,7 +22,6 @@
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<canvas id="rings" aria-hidden="true"></canvas>
 
 <header>
   <a class="logo" href="#top" aria-label="Aimprint, back to top">
@@ -32,18 +31,11 @@
 
 <main id="top">
   <section class="hero" id="check">
+    <div id="world" aria-hidden="true"></div>
+    <div class="front">
     <div class="intro">
-      <h1>See how good your aim really is</h1>
-      <p>Drop in a clip from any shooter. You get your total accuracy first, then a percentage for your aim, movement and tracking.</p>
-    </div>
-
-    <div class="pick" id="pick">
-      <div class="tiles" id="tiles"></div>
-      <button type="button" class="more" id="more" aria-expanded="false" aria-controls="menu">More games</button>
-      <div class="menu" id="menu" hidden>
-        <input type="search" id="search" placeholder="Search all games" aria-label="Search all games" autocomplete="off">
-        <div class="games" id="gameList" role="radiogroup" aria-label="All games"></div>
-      </div>
+      <h1>Think you’ve got aim? Prove it.</h1>
+      <p>Drop in a clip from any shooter and see how many of your shots really hit.</p>
     </div>
 
     <div class="tool" id="tool">
@@ -78,9 +70,23 @@
           <p class="rule" id="rule"></p>
           <button type="button" class="go" id="go" disabled>Measure my aim</button>
         </div>
-        <button type="button" class="quiet wide" id="demo">No clip yet? Try the demo clip</button>
+        <div class="noclip"><button type="button" class="quiet" id="testBtn">No clip yet? Take the 15-second aim test</button><button type="button" class="quiet" id="demo">Try the demo clip</button></div>
         <p class="err" id="err" role="alert" hidden></p>
       </div>
+    </div>
+    </div>
+
+    <div class="pick" id="pick">
+      <div class="cards" id="tiles" role="group" aria-label="Pick your game"></div>
+      <div class="else">
+        <button type="button" class="auto" id="auto" data-id="auto">Find my game for me</button>
+        <button type="button" class="more" id="more" aria-expanded="false" aria-controls="menu">More games</button>
+      </div>
+      <div class="menu" id="menu" hidden>
+        <input type="search" id="search" placeholder="Search all games" aria-label="Search all games" autocomplete="off">
+        <div class="games" id="gameList" role="radiogroup" aria-label="All games"></div>
+      </div>
+      <div class="wall" id="wall" role="group" aria-label="More games"></div>
     </div>
   </section>
 
@@ -90,21 +96,29 @@
     <p class="ready" id="ready" role="status" tabindex="-1">Press a box to see how it works</p>
     <div class="boxes">
       <article class="box" id="box-aim">
-        <h2><button type="button" aria-expanded="false" aria-controls="in-aim"><span>Aim<small>Where your crosshair was as you fired</small></span><b class="pct" id="pct-aim" hidden></b></button></h2>
+        <h2><button type="button" aria-expanded="false" aria-controls="in-aim"><span>Aim<small>How well you get on the enemy and stay there</small></span><b class="pct" id="pct-aim" hidden></b></button></h2>
         <div class="in" id="in-aim" hidden>
           <div class="data" id="data-aim"><p class="empty">Add a clip to see your numbers here.</p></div>
           <h3>How it works</h3>
-          <p>A YOLO detector looks at the clip many times a second and draws a box around each enemy’s body and head. For every shot, the site measures how far your crosshair was from the head at that moment.</p>
-          <p>Half of your aim percentage is your total accuracy. The other half is the average of three scores out of 100: headshot aim, crosshair placement and consistency. Half your shots on the head already counts as a full headshot score. A score this clip can’t show is left out.</p>
+          <p>A YOLO detector looks at the clip many times a second and draws a box around each enemy’s body and head. For every shot, the site checks if your crosshair was on them. Head or body, both count the same.</p>
+          <p>Half of your aim percentage is your total accuracy. The other half is the average of your scores for being on the enemy, crosshair placement, consistency, flicks, steadiness and spray. Your headshots are shown too, but they don’t change the percentage. A score this clip can’t show is left out.</p>
         </div>
       </article>
       <article class="box" id="box-move">
-        <h2><button type="button" aria-expanded="false" aria-controls="in-move"><span>Movement<small>How smoothly you move your crosshair</small></span><b class="pct" id="pct-move" hidden></b></button></h2>
+        <h2><button type="button" aria-expanded="false" aria-controls="in-move"><span>Movement<small>How you move, for the game you play</small></span><b class="pct" id="pct-move" hidden></b></button></h2>
         <div class="in" id="in-move" hidden>
           <div class="data" id="data-move"><p class="empty">Add a clip to see your numbers here.</p></div>
           <h3>How it works</h3>
-          <p>Each frame is compared with the one before it to measure how far your view turned. That shows when you snap past an enemy and pull back, when your aim shakes, and whether your spray stays on target.</p>
-          <p>Your movement percentage is the average of your flick, steadiness and spray scores. A score this clip can’t show is left out.</p>
+          <p>What counts depends on your game, and your percentage is the average of these:</p>
+          <ul>
+            <li><b>Fortnite:</b> pieces you build, and moving in fights. Every time your wood, stone or metal drops by 10, that’s one piece. Zero Build is scored on moving only.</li>
+            <li><b>Valorant:</b> abilities you use, and standing still as you shoot. An ability is used when the green bar under it goes dark.</li>
+            <li><b>Roblox Rivals and Arsenal:</b> jumps, and moving in fights.</li>
+            <li><b>CS2, Rainbow Six and other slow shooters:</b> standing still as you shoot, because moving spreads your bullets.</li>
+            <li><b>Call of Duty, Apex and the rest:</b> moving in fights.</li>
+          </ul>
+          <p>When you walk, near things slide across the screen faster than far ones. When you only turn, everything slides together. That’s how the site tells moving from standing still. A jump is seen when the whole view goes up, slows, and comes back down.</p>
+          <p>Slides aren’t counted yet. In a video, a slide looks the same as a quick flick of the mouse.</p>
         </div>
       </article>
       <article class="box" id="box-track">
@@ -131,9 +145,20 @@
 </main>
 
 <footer>
-  <p>Aimprint is a free fan-made tool. It isn’t connected to any of the games or companies named here.</p>
+  <p>Aimprint is a free fan-made tool. It isn’t connected to any of the games or companies named here. Game names and logos belong to their owners and only show which games you can use.</p>
   <p>Enemy detection is built on YOLOX (Apache 2.0) and runs with ONNX Runtime Web (MIT). The demo clip was recorded in <a href="https://xonotic.org" rel="noopener">Xonotic</a>, a free open-source shooter (GPL).</p>
 </footer>
+
+<dialog id="test" aria-label="Aim test">
+  <div class="field"><p class="count" role="status"></p><i class="dot" hidden></i></div>
+  <div class="end" hidden>
+    <h2>Your aim test</h2>
+    <div class="acc"></div>
+    <p class="sum"></p><p class="best"></p>
+    <div class="acts"><button type="button" class="go again">Go again</button><button type="button" class="quiet dare">Dare a friend</button><button type="button" class="quiet clip">Now check my real aim</button></div>
+  </div>
+  <button type="button" class="shut" aria-label="Close the aim test"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+</dialog>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="print" viewBox="0 0 40 40"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M20 3a17 17 0 0 1 17 17M36 26a17 17 0 0 1-11 10M20 37A17 17 0 0 1 4 14M7.500 9A17 17 0 0 1 14 4"/><path d="M30.500 20.500a10.500 10.500 0 1 1-6-10M28 13.500l.4.5M29 26l-.6 1"/><path d="M20 15.500a4.600 4.600 0 1 1-4.500 5.500"/></g></symbol></svg>
 <script type="module" src="js/app.js"></script>

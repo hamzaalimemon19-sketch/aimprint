@@ -1,7 +1,8 @@
 import { GAMES, gameById, ruleFor } from './games.js';
 import { analyze, loadDetector, findPicture } from './analyze.js';
 import { report, onTarget } from './score.js';
-import { startRings } from './rings.js';
+import { startBackdrop } from './backdrop.js';
+import { setupAimTest } from './aimtest.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -13,7 +14,7 @@ const store = {
 };
 
 const video = $('video'), overlay = $('overlay');
-startRings($('rings'));
+const light = startBackdrop($('world'));
 const WHOLE = { x: 0, y: 0, w: 1, h: 1 };
 const S = { pick: store.get('aimprint.pick', 'auto'), blob: null, url: null, isDemo: false, box: null, rect: WHOLE, aim: { x: 0.5, y: 0.5 }, raw: null, rep: null, edits: {}, added: [], threshold: 0.55, sel: null, run: null };
 
@@ -24,6 +25,22 @@ const picked = () => (S.isDemo ? DEMO : S.pick === 'auto' ? null : gameById(S.pi
 const game = () => (S.raw?.game ? gameById(S.raw.game) : picked() ?? gameById('other'));
 
 /* ---------- picking a game ---------- */
+// Games that share a logo, and how wide each one is drawn so they all look about the same size.
+const LOGO = { fortnite: 'fortnite', cod: 'cod', cs2: 'cs2', valorant: 'valorant', warzone: 'cod', 'cod-mobile': 'cod', apex: 'apex', pubg: 'pubg', r6: 'r6', tarkov: 'tarkov', 'the-finals': 'the-finals', krunker: 'krunker', overwatch: 'overwatch', 'marvel-rivals': 'marvel-rivals', tf2: 'tf2', 'destiny-2': 'destiny-2',
+  ...Object.fromEntries(['rivals-roblox', 'arsenal', 'phantom-forces', 'hypershot', 'frontlines', 'counter-blox'].map((k) => [k, 'roblox'])) };
+const logo = (id, alt = '') => (LOGO[id] ? `<img src="logos/${LOGO[id]}.svg" alt="${alt}" decoding="async">` : '');
+const READS = {
+  fortnite: 'Reads your damage numbers, kills and building',
+  cod: 'Reads your hitmarkers, ammo and movement',
+  cs2: 'Reads your ammo, crosshair and stops',
+  valorant: 'Reads your ammo, kills and abilities',
+};
+const WALL = ['rivals-roblox', 'apex', 'marvel-rivals', 'overwatch', 'r6', 'pubg', 'the-finals', 'tarkov', 'tf2', 'destiny-2', 'krunker'];
+const tick = '<svg class="tick" viewBox="0 0 40 40" aria-hidden="true"><path d="M8 21l8 8 16-18"/></svg>';
+$('tiles').innerHTML = GAMES.slice(0, 4).map((g) => `<button type="button" class="card" data-id="${g.id}">${logo(g.id, esc(g.name))}<span>${READS[g.id]}</span>${tick}</button>`).join('');
+$('wall').innerHTML = WALL.map((id) => `<button type="button" data-id="${id}" class="w-${LOGO[id]}">${logo(id, LOGO[id] === 'roblox' ? 'Roblox' : esc(gameById(id).name))}<span>${esc(gameById(id).name)}</span></button>`).join('');
+$('auto').insertAdjacentHTML('beforeend', tick);
+let shown = '';
 function drawGames() {
   const q = $('search').value.trim().toLowerCase();
   const list = GAMES.filter((g) => `${g.name} ${g.group}`.toLowerCase().includes(q));
@@ -31,13 +48,13 @@ function drawGames() {
   $('gameList').innerHTML = list.map((g) => {
     const head = g.group !== group ? `<p>${esc(group = g.group)}</p>` : '';
     const on = g.id === S.pick;
-    return `${head}<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-id="${g.id}">${esc(g.name)}</button>`;
+    return `${head}<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-id="${g.id}"><i>${logo(g.id)}</i>${esc(g.name)}</button>`;
   }).join('') || '<p>No match. Pick “Any other shooter” and it will still work.</p><button type="button" role="radio" aria-checked="false" data-id="other">Any other shooter</button>';
   if (!$('gameList').querySelector('[tabindex="0"]')) $('gameList').querySelector('button')?.setAttribute('tabindex', '0');
-  const top = GAMES.slice(0, 4);
-  $('tiles').innerHTML = [{ id: 'auto', name: 'Find my game' }, ...top].map((g) => `<button type="button" class="tile" aria-pressed="${g.id === S.pick}" data-id="${g.id}">${esc(g.name)}<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 21l8 8 16-18"/></svg></button>`).join('');
+  for (const b of $('pick').querySelectorAll('.card,.wall button,.auto')) b.setAttribute('aria-pressed', b.dataset.id === S.pick);
+  if (S.pick !== shown) light(LOGO[shown = S.pick]);
   $('rule').textContent = S.isDemo ? '' : S.pick === 'auto' ? 'Your game is worked out from the clip.' : ruleFor(gameById(S.pick));
-  const other = S.pick !== 'auto' && !top.some((g) => g.id === S.pick);
+  const other = S.pick !== 'auto' && !READS[S.pick] && !WALL.includes(S.pick);
   $('more').textContent = other ? gameById(S.pick).name : 'More games';
   $('more').classList.toggle('on', other);
 }
@@ -57,7 +74,10 @@ function openMenu(open, back) {
 $('more').addEventListener('click', () => openMenu($('menu').hidden));
 $('pick').addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('menu').hidden) openMenu(false, true); });
 addEventListener('pointerdown', (e) => { if (!$('menu').hidden && !e.target.closest('#menu,#more')) openMenu(false); });
-$('tiles').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { pick(b.dataset.id); $('tiles').querySelector(`[data-id="${b.dataset.id}"]`).focus(); } });
+for (const k of ['tiles', 'wall', 'auto']) $(k).addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pick(b.dataset.id === S.pick ? 'auto' : b.dataset.id); });
+// Pointing at a game lights up its logos in the background.
+$('pick').addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') light(LOGO[e.target.closest('[data-id]')?.dataset.id ?? S.pick]); });
+$('pick').addEventListener('pointerleave', () => light(LOGO[S.pick]));
 $('search').addEventListener('input', drawGames);
 $('gameList').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { pick(b.dataset.id); openMenu(false, true); } });
 $('gameList').addEventListener('keydown', (e) => {
@@ -67,6 +87,12 @@ $('gameList').addEventListener('keydown', (e) => {
   const all = [...$('gameList').querySelectorAll('button')], i = all.indexOf(document.activeElement);
   pick(all[(i + step + all.length) % all.length].dataset.id, true);
 });
+const openTest = setupAimTest($('test'), {
+  onClip: () => { $('tool').scrollIntoView({ block: 'center' }); $('file').focus({ preventScroll: true }); },
+  onChange: (best) => { if (best) $('testBtn').textContent = `Beat your ${best.acc}% on the aim test`; },
+});
+$('testBtn').addEventListener('click', openTest);
+
 /* ---------- loading a clip ---------- */
 const fail = (msg) => { $('err').textContent = msg; $('err').hidden = !msg; };
 
@@ -111,7 +137,7 @@ async function useClip(blob, isDemo = false) {
   $('fromOut').textContent = '0:00';
   $('go').disabled = false;
   $('go').textContent = 'Measure my aim';
-  $('demo').textContent = 'Use a different clip';
+  $('demo').textContent = 'Use a different clip'; $('testBtn').hidden = true;
   drawGames();
   clearOverlay();
   loadDetector();
@@ -224,6 +250,7 @@ async function run() {
   $('aimBtn').textContent = S.aimSet ? 'Crosshair marked. Change it' : AIM;
   blank('Reading your clip');
   const ctl = S.run = new AbortController();
+  document.body.classList.add('busy');
   const start = +$('from').value, end = Math.min(video.duration - 0.02, start + +$('len').value);
   video.controls = false;
   $('live').hidden = false; $('liveBar').style.transform = 'scaleX(0)'; $('liveShots').textContent = '';
@@ -253,6 +280,7 @@ async function run() {
     if (e.name !== 'AbortError') { console.error(e); fail('Something went wrong while reading this clip. Try a shorter part of it, or save it as MP4 and try again.'); }
   } finally {
     if (S.run === ctl) S.run = null;
+    document.body.classList.remove('busy');
     if (!S.rep) blank();
     $('live').hidden = true; $('screen').hidden = true;
     $('setup').inert = false; $('demo').disabled = false;
@@ -299,8 +327,8 @@ function sources(rep) {
   return `${shots}.${say.length ? ` Hits: ${say.map(([k, t]) => `${k} ${t}`).join(', ')}.` : ''}`;
 }
 
-const CW = 560, CH = 250, PL = 46, PR = 12, PT = 14, PB = 56; // the chart's own drawing size
-/** Distance from crosshair to head through the clip, with each shot underneath. */
+const CW = 560, CH = 250, PL = 62, PR = 12, PT = 14, PB = 56; // the chart's own drawing size
+/** Distance from crosshair to enemy through the clip, with each shot underneath. */
 function aimChart(rep) {
   const pts = rep.path, seen = pts.filter((p) => p.d !== null);
   if (seen.length < 8) return '';
@@ -312,12 +340,12 @@ function aimChart(rep) {
   const times = []; for (let t = Math.ceil(t0 / step) * step; t <= S.raw.end; t += step) times.push(t);
   const sy = CH - PB + 20;
   const marks = rep.shots.map((q) => { const x = X(q.t).toFixed(1); return q.verdict === 'hit' ? `<circle class="h" cx="${x}" cy="${sy}" r="4.5"/>` : q.verdict === 'miss' ? `<path class="m" d="M${x - 4} ${sy - 4}l8 8M${x - 4} ${sy + 4}l8-8"/>` : `<circle class="q" cx="${x}" cy="${sy}" r="3"/>`; }).join('');
-  return `<h3>Your crosshair over time</h3><p>How far it was from the enemy’s head. Lower is better, and gaps are moments with no enemy in view. Tap to see that moment.</p>
-    <div class="plot" id="plot"><svg viewBox="0 0 ${CW} ${CH}" role="img" aria-label="Distance from crosshair to the enemy’s head through the clip. Typical distance ${Math.round(seen.map((p) => p.d).sort((a, b) => a - b)[seen.length >> 1] * 100)} percent of the screen.">
-      ${ticks.map((v) => `<path class="grid" d="M${PL} ${Y(v)}H${CW - PR}"/><text x="${PL - 8}" y="${Y(v) + 5}" text-anchor="end">${v ? `${+(v * 100).toFixed(1)}%` : 'Head'}</text>`).join('')}
+  return `<h3>Your crosshair over time</h3><p>How far it was from the enemy, head or body. Lower is better, and gaps are moments with no enemy in view. Tap to see that moment.</p>
+    <div class="plot" id="plot"><svg viewBox="0 0 ${CW} ${CH}" role="img" aria-label="Distance from crosshair to the enemy through the clip. Typical distance ${Math.round(seen.map((p) => p.d).sort((a, b) => a - b)[seen.length >> 1] * 100)} percent of the screen.">
+      ${ticks.map((v) => `<path class="grid" d="M${PL} ${Y(v)}H${CW - PR}"/><text x="${PL - 8}" y="${Y(v) + 5}" text-anchor="end">${v ? `${+(v * 100).toFixed(1)}%` : 'On them'}</text>`).join('')}
       ${times.map((t) => `<text x="${X(t)}" y="${CH - 6}" text-anchor="middle">${clock(t)}</text>`).join('')}
       <path class="aimline" d="${path}"/>${marks}<path class="cross" id="cross" d="M0 ${PT}V${CH - PB + 28}" hidden/></svg><div class="tip" id="tip" hidden></div></div>
-    <p class="key"><span><svg viewBox="0 0 14 14"><path class="aimline" d="M0 7h14"/></svg>Distance to head</span><span><svg viewBox="0 0 14 14"><circle class="h" cx="7" cy="7" r="4.5"/></svg>Hit</span><span><svg viewBox="0 0 14 14"><path class="m" d="M3 3l8 8M3 11l8-8"/></svg>Miss</span></p>`;
+    <p class="key"><span><svg viewBox="0 0 14 14"><path class="aimline" d="M0 7h14"/></svg>Distance to the enemy</span><span><svg viewBox="0 0 14 14"><circle class="h" cx="7" cy="7" r="4.5"/></svg>Hit</span><span><svg viewBox="0 0 14 14"><path class="m" d="M3 3l8 8M3 11l8-8"/></svg>Miss</span></p>`;
 }
 const chartTime = (e) => { const r = $('plot').getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * CW; return S.raw.start + Math.max(0, Math.min(1, (x - PL) / (CW - PL - PR))) * (S.raw.end - S.raw.start); };
 
@@ -342,11 +370,11 @@ const middle = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
 const skill = (rep, id) => { const m = rep.metrics.find((q) => q.id === id); return [m.name, m.big ? `${esc(m.big)}${m.unit ? `<small>${esc(m.unit)}</small>` : ''}` : m.score === null ? null : `${m.score}<small>/100</small>`, m.value ?? m.need]; };
 
 /** The three percentages. A part the clip could not show is left out of the average. */
-const PARTS = { aim: ['head', 'placement', 'steady'], move: ['flicks', 'steadiness', 'spray'] };
+const PARTS = { aim: ['body', 'placement', 'steady', 'flicks', 'steadiness', 'spray'], move: ['abilities', 'builds', 'still', 'moving', 'jumps'] };
 function percent(rep, id) {
   const m = (k) => rep.metrics.find((q) => q.id === k);
   if (id === 'track') return m('tracking').score === null ? null : parseInt(m('tracking').big, 10);
-  const got = PARTS[id].map((k) => m(k).score).filter((v) => v !== null);
+  const got = PARTS[id].map((k) => m(k)?.score ?? null).filter((v) => v !== null);
   const mean = got.length ? got.reduce((a, b) => a + b, 0) / got.length : null;
   // Good aim is above all hitting: total accuracy makes up half of it.
   if (id === 'aim' && rep.accuracy !== null) return Math.round(mean === null ? rep.accuracy : (rep.accuracy + mean) / 2);
@@ -354,19 +382,20 @@ function percent(rep, id) {
 }
 function aimBox(rep) {
   const near = rep.shots.filter((s) => s.target).length;
-  return facts([...PARTS.aim.map((id) => skill(rep, id)), ['Shots with an enemy in sight', rep.shots.length ? `${near}<small> of ${rep.shots.length}</small>` : null, S.raw.detector ? '' : 'Enemy detection could not load in this browser. Try Chrome or Edge.']])
+  const gaps = rep.shots.slice(1).map((s, i) => s.t - rep.shots[i].t).filter((g) => g > 0.03 && g < 0.3);
+  return facts([...PARTS.aim.map((id) => skill(rep, id)), skill(rep, 'head'), ...(gaps.length > 2 ? [['Fastest fire', `${Math.round(60 / middle(gaps) / 10) * 10}<small>/min</small>`, 'Shots per minute while spraying']] : []), ['Shots with an enemy in sight', rep.shots.length ? `${near}<small> of ${rep.shots.length}</small>` : null, S.raw.detector ? '' : 'Enemy detection could not load in this browser. Try Chrome or Edge.']])
     + (near ? `<div class="map">${shotMap(rep)}</div>` : '');
 }
 function moveBox(rep) {
-  const gaps = rep.shots.slice(1).map((s, i) => s.t - rep.shots[i].t).filter((g) => g > 0.03 && g < 0.3);
-  return facts([...PARTS.move.map((id) => skill(rep, id)), ['Fastest fire', gaps.length > 2 ? `${Math.round(60 / middle(gaps) / 10) * 10}<small>/min</small>` : null, gaps.length > 2 ? 'Shots per minute while spraying' : 'Needs a burst of shots.']]);
+  const v = percent(rep, 'move');
+  return (v === null ? '<p class="empty">This clip didn’t show enough of how you move, so there is no percentage.</p>' : '') + facts(rep.metrics.filter((m) => PARTS.move.includes(m.id)).map((m) => skill(rep, m.id)));
 }
 function trackBox(rep) {
   const f = S.raw.frames, seen = f.filter((q) => q.target), span = S.raw.end - S.raw.start, d = rep.path.filter((p) => p.d !== null).map((p) => p.d);
   let visits = 0; for (let i = 0; i < f.length; i++) if (f[i].target && (!f[i - 1]?.target || f[i - 1].target.id !== f[i].target.id)) visits++;
   return aimChart(rep) + facts([
     ['Crosshair on the enemy', percent(rep, 'track') === null ? null : `${percent(rep, 'track')}%`, percent(rep, 'track') === null ? skill(rep, 'tracking')[2] : 'Of the fight'],
-    ['Usual distance to the head', d.length > 7 ? `${(middle(d) * 100).toFixed(1)}%` : null, d.length > 7 ? 'Of the screen’s height, while an enemy was in view' : 'Needs an enemy in view for longer.'],
+    ['Usual distance to the enemy', d.length > 7 ? (middle(d) < 0.0005 ? 'On them' : `${(middle(d) * 100).toFixed(1)}%`) : null, d.length > 7 ? (middle(d) < 0.0005 ? 'More than half the time an enemy was in view' : 'Of the screen’s height, while an enemy was in view') : 'Needs an enemy in view for longer.'],
     skill(rep, 'reaction'),
     ['Enemy in view', seen.length ? `${((seen.length / f.length) * span).toFixed(1)}<small>s</small>` : null, seen.length ? `Out of ${Math.round(span)} seconds, in ${some(visits, 'sighting')}` : 'No enemy was spotted in this part of the clip.'],
   ]);

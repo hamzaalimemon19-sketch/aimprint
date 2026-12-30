@@ -1,6 +1,7 @@
 // Plays the clip once and measures every frame. Nothing leaves the browser.
 // The page only copies small pictures out of the clip; workers do the thinking. Frames wait in
 // a short queue, so none are skipped on a slow device: the clip simply pauses until it catches up.
+import { findJumps, abilitiesUsed, piecesBuilt, SLOTS, SLOTS_W, SLOTS_H, MATS, MATS_W, MATS_H } from './moves.js';
 import { toMono, findOnsets, rateOnsets, clarity } from './audio.js';
 import { MOTION_W, MOTION_H, MARK, MARK_SIDE } from './vision.js';
 import { solve } from './track.js';
@@ -187,7 +188,7 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
   const screen = opt.screen.getContext('2d', { alpha: false });
 
   const frames = []; // in order; .done once every measurement is in
-  let waiting = 0, looks = 0, lastLook = -9, lastSeen = -9;
+  let waiting = 0, looks = 0, lastLook = -9, lastSeen = -9, lastMats = -9, lastSlots = -9;
 
   const grab = (t) => {
     const f = { t, dets: null, looked: false, done: false, pic: cut('show', showW, showH, 0, 0, VW, VH) };
@@ -207,6 +208,8 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
     f.ammoReads = places.map(() => null);
     places.forEach((p, i) => jobs.push(readScreen({ kind: 'ammo', size: p.size, fixed: p.known, pic: cut('count', AMMO_W, AMMO_H, p.x, p.y, p.w, p.h) }).then((r) => { f.ammoReads[i] = r; })));
     if (game.id === 'fortnite' && !opt.isDemo) jobs.push(readScreen({ kind: 'banner', pic: cut('banner', BANNER_W, BANNER_H, R.x + R.w / 2 - (BANNER.w / 2) * H, R.y + BANNER.up * H, BANNER.w * H, BANNER.h * H) }).then((r) => { f.banner = !!r; }));
+    if (game.id === 'fortnite' && !opt.isDemo && t - lastMats > 0.14) { lastMats = t; jobs.push(readScreen({ kind: 'mats', pic: cut('mats', MATS_W, MATS_H, R.x + R.w - MATS.w * H, R.y + MATS.y * H, MATS.w * H, MATS.h * H) }).then((r) => { f.mats = r ?? []; })); }
+    if (game.id === 'valorant' && t - lastSlots > 0.09) { lastSlots = t; jobs.push(readScreen({ kind: 'slots', pic: cut('slots', SLOTS_W, SLOTS_H, R.x + R.w / 2 - (SLOTS.w / 2) * H, R.y + SLOTS.y * H, SLOTS.w * H, SLOTS.h * H) }).then((r) => { f.slots = r; })); }
     if (game.feed && frames.length % 2) jobs.push(readScreen({ kind: 'feed', colour: game.feed, pic: cut('feed', FEED_W, FEED_H, R.x + R.w - FEED.x * H, R.y + FEED.y * H, FEED.w * H, FEED.h * H) }).then((r) => { f.feed = r ?? []; }));
     const busy = likely.some((s) => t - s > -0.35 && t - s < 0.3);
     if (find && (busy || t - lastSeen < 0.3 || t - lastLook > 0.08)) {
@@ -319,8 +322,10 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
   const known = k < 0 ? null : readKnown(places[k], followCount(reads[k]));
   const count = known ? { ...known, which: k } : chooseCounter(reads, sound.onsets, sound.state);
   const kills = game.id === 'fortnite' ? newBanners(frames.filter((f) => f.banner !== undefined).map((f) => ({ t: f.t, on: f.banner }))) : newKills(frames.filter((f) => f.feed).map((f) => ({ t: f.t, rows: f.feed })));
-  frames.forEach((f, i) => { f.target = boxes[i]; if (count) { f.left = count.counts[i]; f.read = !!f.ammoReads[count.which]; } if (!opt.keep) { delete f.dets; delete f.ammoReads; delete f.feed; delete f.banner; } delete f.pic; delete f.done; delete f.drawn; });
-  return { ...(opt.keep && { reads, places, looked: seenLooks }), frames, onsets: sound.onsets, sound: sound.state, clarity: sound.clarity, usedAmmo: !!opt.ammoBox, count: count && { shots: count.shots, sure: count.sure, matched: count.matched, known: !!count.known }, kills, game: guess?.id ?? null, third, detector: !!find, start: from, end: to };
+  const jumps = findJumps(frames), abilities = game.id === 'valorant' ? abilitiesUsed(frames.filter((f) => f.slots).map((f) => ({ t: f.t, bars: f.slots }))) : null;
+  const builds = game.id === 'fortnite' ? piecesBuilt(frames.filter((f) => f.mats).map((f) => ({ t: f.t, rows: f.mats }))) : null;
+  frames.forEach((f, i) => { f.target = boxes[i]; if (count) { f.left = count.counts[i]; f.read = !!f.ammoReads[count.which]; } if (!opt.keep) { delete f.dets; delete f.ammoReads; delete f.feed; delete f.banner; delete f.mats; delete f.slots; } delete f.pic; delete f.done; delete f.drawn; });
+  return { ...(opt.keep && { reads, places, looked: seenLooks }), frames, onsets: sound.onsets, sound: sound.state, clarity: sound.clarity, usedAmmo: !!opt.ammoBox, count: count && { shots: count.shots, sure: count.sure, matched: count.matched, known: !!count.known }, kills, jumps, abilities, builds, game: guess?.id ?? null, third, detector: !!find, start: from, end: to };
 }
 
 /** Moments worth a look for the ammo counter: just before and after bursts, and spread over the clip. */

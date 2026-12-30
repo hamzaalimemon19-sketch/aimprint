@@ -7,6 +7,7 @@ import { solve } from '../js/track.js';
 import { report } from '../js/score.js';
 import { followCount, chooseCounter, newKills, newBanners, patch as patchFor } from '../js/hud.js';
 import { guessGame, knownCounter, readKnown } from '../js/known.js';
+import { findJumps, abilitiesUsed, piecesBuilt, threeInARow } from '../js/moves.js';
 import { GAMES, gameById, ruleFor } from '../js/games.js';
 
 let seed = 5;
@@ -248,4 +249,43 @@ test('an elimination message counts once, when it appears', () => {
   const looks = Array.from({ length: 60 }, (_, i) => ({ t: i / 20, on: i >= 20 && i < 50 && i % 4 !== 1 }));
   assert.deepEqual(newBanners(looks).map((k) => k.t), [1]);
   assert.equal(newBanners([{ t: 1, on: true }, { t: 3, on: true }]).length, 0);
+});
+
+/* ---------- movement ---------- */
+const still = (n, dy = () => 0, hz = 60) => Array.from({ length: n }, (_, i) => ({ t: i / hz, dx: 0, dy: dy(i / hz), ok: true }));
+test('jumps: up fast, slowing, down and a dead stop is a jump; a mouse flick is not', () => {
+  const up = (t) => (t > 1 && t < 1.6 ? -(0.4 * (1 - (2 * (t - 1)) / 0.6)) / 60 : 0);
+  const got = findJumps(still(180, up));
+  assert.equal(got.length, 1);
+  assert.ok(Math.abs(got[0].t - 1) < 0.08);
+  assert.equal(findJumps(still(180, (t) => (t > 1 && t < 1.15 ? -0.02 : 0))).length, 0);
+  assert.equal(findJumps(still(180, (t) => 0.004 * Math.sin(t * 5))).length, 0);
+});
+test('abilities: a bar going dark is one used; all bars going dark together is a hidden HUD', () => {
+  const run = (f) => abilitiesUsed(Array.from({ length: 60 }, (_, i) => ({ t: i / 10, bars: f(i / 10) })));
+  assert.deepEqual(run((t) => [170, t > 2 ? 0 : 170, 86]), { ready: 3, used: [{ t: 2.1, key: 'Q' }] });
+  assert.equal(run((t) => (t > 2 ? [0, 0, 0] : [170, 170, 170])).used.length, 0);
+  assert.equal(run((t) => [Math.abs(t - 2) < 0.01 ? 0 : 170, 0, 0]).used.length, 0);
+  assert.equal(run(() => [0, 0, 0]), null);
+});
+test('building: every 10 of a material gone is a piece; picking up and misreads are not', () => {
+  const run = (list) => piecesBuilt(list.map((v, i) => ({ t: i * 0.15, rows: v ? [{ x: 450, y: 114, v }] : [] })));
+  const w = (...a) => a.map((v) => [v, 50, 0]);
+  assert.equal(run(w(125, 125, 115, 115, 105, 105, 105, 135, 135, 125, 125)).pieces, 3);
+  assert.equal(run(w(200, 200, 190, 180, 170, 160, 160, 160)).pieces, 4);
+  assert.equal(run(w(125, 125, 12, 125, 125, 25, 125, 125)).pieces, 0);
+  assert.equal(run([null, null, null, null, null]), null);
+});
+test('building: three numbers side by side are found among others', () => {
+  const n = (v, x, y = 100) => ({ v, x, y, w: 30, h: 17 });
+  assert.deepEqual(threeInARow([n(125, 300), n(136, 360), n(0, 420), n(7, 90, 300)]).map((r) => r.v), [[125, 136, 0]]);
+});
+test('aim: body shots score as much as headshots', () => {
+  const run = (y) => { const target = { x: 0, y, w: 0.1, h: 0.24, s: 0.8, head: { x: 0, y: y - 0.1, w: 0.03, h: 0.036 } };
+    return report({ game: 'cs2', frames: Array.from({ length: 150 }, (_, i) => ({ t: i / 30, dx: 0, dy: 0, ok: true, x: 0, flash: 0, target })), onsets: [], sound: 'ok', clarity: 1, detector: true, count: { shots: [1, 1.4, 1.8, 2.2, 2.6, 3, 3.4].map((t) => ({ t })), sure: 1, matched: 1 }, kills: [], start: 0, end: 5 }, { game: gameById('cs2') }).metrics; };
+  const head = run(0.1), body = run(0), s = (m, id) => m.find((q) => q.id === id).score;
+  for (const id of ['body', 'steady']) assert.equal(s(body, id), s(head, id));
+  assert.equal(s(body, 'body'), 100);
+  assert.equal(head.find((q) => q.id === 'head').big, '100%');
+  assert.equal(body.find((q) => q.id === 'head').score, null);
 });
