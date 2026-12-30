@@ -126,7 +126,7 @@ export function followCount(reads) {
         for (let d = 1; d <= 4; d++) { const q = at.get(values[k] + d); if (q !== undefined && cost[q] + STEP[d] < c) { c = cost[q] + STEP[d]; w = q; } }
         if (cost[low] + JUMP < c) { c = cost[low] + JUMP; w = low; }
       }
-      next[k] = c + (r.v === null ? 0.15 : r.v === values[k] ? 0 : part(r.v, values[k]) ? 0.3 : String(r.v).length === String(values[k]).length ? 0.55 + 0.45 * r.s : 0.6 + 0.3 * r.s);
+      next[k] = c + (r.v === null ? 0.15 : r.v === values[k] ? 0 : part(r.v, values[k]) ? 0.2 : String(r.v).length === String(values[k]).length ? 0.55 + 0.45 * r.s : 0.6 + 0.3 * r.s);
       from[k] = w;
     }
     cost = next;

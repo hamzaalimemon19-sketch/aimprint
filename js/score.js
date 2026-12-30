@@ -79,18 +79,22 @@ function dedupe(ts, gap) {
 
 function shotTimes(raw, threshold) {
   const sound = pickShots(raw.onsets, threshold);
-  // The ammo counter went down: that is a shot, whatever the sound says. Take the exact moment from the bang if there is one.
+  // The ammo counter went down: that is a shot, whatever the sound says. It goes down on the very frame
+  // the bullet leaves, while the sound can run early or late, so the counter gives the moment and the bang only its loudness.
   if (raw.count) {
     const taken = new Set();
     const list = raw.count.shots.map((s) => {
       const bang = raw.onsets.filter((o) => !taken.has(o) && o.p > 0.12 && s.t - o.t > -0.08 && s.t - o.t < 0.16).sort((a, b) => Math.abs(s.t - 0.03 - a.t) - Math.abs(s.t - 0.03 - b.t))[0];
       if (bang) taken.add(bang);
-      return { t: bang ? bang.t : s.t - 0.03, l: bang?.l, p: 1 };
+      return { t: s.t - 0.015, l: bang?.l, p: 1 };
     });
     // Where the counter could not be read for a while (a scope, a menu), the sound still counts.
     const blind = (t) => { const f = raw.frames.filter((q) => Math.abs(q.t - t) < 0.4); return f.length > 4 && f.every((q) => q.read === false); };
     if (raw.sound === 'ok' && !raw.count.known) for (const s of sound) if (blind(s.t) && !list.some((q) => Math.abs(q.t - s.t) < 0.06)) list.push(s);
-    return { from: 'count', list: dedupe(list, 0.03) };
+    // Each drop is its own bullet, so two that landed on one moment are set apart, never merged.
+    list.sort((a, b) => a.t - b.t);
+    for (let i = 1; i < list.length; i++) if (list[i].t - list[i - 1].t < 0.03) list[i].t = list[i - 1].t + 0.04;
+    return { from: 'count', list };
   }
   if (raw.usedAmmo) {
     // Reloads and weapon swaps change the number too, but without a bang.

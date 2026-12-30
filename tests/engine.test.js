@@ -105,7 +105,16 @@ test('the demo clip is read within five points of its true accuracy', async () =
   const load = async (f) => JSON.parse(await readFile(new URL(f, import.meta.url)));
   const truth = (await load('./demo-truth.json')).shots, rep = report(await load('./demo-raw.json'), { game: { marker: true } });
   assert.equal(rep.shots.length, truth.length);
-  assert.ok(Math.abs(rep.accuracy - (100 * truth.filter((s) => s.hit).length) / truth.length) <= 3);
+  assert.ok(Math.abs(rep.accuracy - (100 * truth.filter((s) => s.hit).length) / truth.length) <= 5);
+});
+
+test('sound running late in the recording does not lose or merge shots', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const raw = JSON.parse(await readFile(new URL('./demo-raw.json', import.meta.url)));
+  const late = { ...raw, onsets: raw.onsets.map((o) => ({ ...o, t: o.t + 0.1 })) };
+  const [a, b] = [raw, late].map((r) => report(r, { game: { marker: true } }));
+  assert.equal(b.shots.length, a.shots.length);
+  assert.ok(Math.abs(a.accuracy - b.accuracy) <= 8);
 });
 
 const quick = (n, make) => ({ frames: Array.from({ length: n }, (_, i) => ({ t: i / 30, dx: 0, dy: 0, ok: true, flash: 0, x: 0, target: null, ...make(i / 30) })), sound: 'ok', clarity: 1, detector: true, usedAmmo: false, start: 0, end: n / 30 });

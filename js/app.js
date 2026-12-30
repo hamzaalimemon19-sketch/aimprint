@@ -2,7 +2,6 @@ import { GAMES, gameById, ruleFor } from './games.js';
 import { analyze, loadDetector, findPicture } from './analyze.js';
 import { report, onTarget } from './score.js';
 import { startRings } from './rings.js';
-import { pickShots } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -18,8 +17,8 @@ startRings($('rings'));
 const WHOLE = { x: 0, y: 0, w: 1, h: 1 };
 const S = { pick: store.get('aimprint.pick', 'auto'), blob: null, url: null, isDemo: false, box: null, rect: WHOLE, aim: { x: 0.5, y: 0.5 }, raw: null, rep: null, edits: {}, added: [], threshold: 0.55, sel: null, run: null };
 
-// The demo clip is a first-person game with hitmarkers, whatever game is picked.
-const DEMO = { name: 'Demo clip', marker: true, numbers: false, view: 'first' };
+// The demo clip is a first-person game with hitmarkers and damage numbers, whatever game is picked.
+const DEMO = { name: 'Demo clip', marker: true, numbers: true, view: 'first' };
 const picked = () => (S.isDemo ? DEMO : S.pick === 'auto' ? null : gameById(S.pick));
 // What the clip itself shows beats the pick.
 const game = () => (S.raw?.game ? gameById(S.raw.game) : picked() ?? gameById('other'));
@@ -287,7 +286,7 @@ function shotMap(rep) {
 function headline(rep) {
   if (!rep.shots.length && S.raw.count?.known) return ['No shots fired', 'Your ammo never went down in this part of the clip. Pick a part where you shoot.'];
   if (!rep.shots.length) return ['No shots found', 'Make sure you fire in this part of the clip. If there is music over it, mark your ammo number and measure again.'];
-  if (rep.accuracy === null) return ['Not enough to go on', 'Most of your shots had no clear hitmarker or enemy near them, so there is no percentage yet. Open Shot-event matching to mark each shot as a hit or a miss, or try a sharper clip.'];
+  if (rep.accuracy === null) return ['Not enough to go on', 'Most of your shots had no clear hitmarker or enemy near them, so there is no percentage yet. Open the dashboard to mark each shot as a hit or a miss, or try a sharper clip.'];
   const weak = rep.tips[0];
   return [`${rep.hits} of ${rep.judged} shots hit`, weak ? `Biggest thing to work on: ${weak.title.toLowerCase()}. ${weak.why}` : 'No clear weak spot in this clip. Try a longer or harder fight to find one.'];
 }
@@ -322,12 +321,13 @@ function aimChart(rep) {
 }
 const chartTime = (e) => { const r = $('plot').getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * CW; return S.raw.start + Math.max(0, Math.min(1, (x - PL) / (CW - PL - PR))) * (S.raw.end - S.raw.start); };
 
-/* ---------- the six boxes ---------- */
-const BOXES = ['yolo', 'ocr', 'move', 'audio', 'match', 'dash'];
+/* ---------- the four boxes ---------- */
+const BOXES = ['aim', 'move', 'track', 'dash'], SCORED = ['aim', 'move', 'track'];
 /** Empties the boxes until there is a clip to talk about. */
 function blank(note) {
   $('total').hidden = true;
-  $('ready').textContent = note ?? 'Press a box to see what it tracks';
+  $('ready').textContent = note ?? 'Press a box to see how it works';
+  for (const id of SCORED) $(`pct-${id}`).hidden = true;
   for (const id of BOXES) $(`data-${id}`).innerHTML = `<p class="empty">${note ? 'Your numbers show up here when the clip has been read.' : S.blob ? 'Press “Measure my aim” to see your numbers here.' : 'Add a clip to see your numbers here.'}</p>`;
 }
 for (const id of BOXES) $(`box-${id}`).querySelector('button').addEventListener('click', (e) => {
@@ -339,78 +339,64 @@ for (const id of BOXES) $(`box-${id}`).querySelector('button').addEventListener(
 const facts = (rows) => `<dl class="facts">${rows.map(([name, big, note]) => `<div><dt>${esc(name)}</dt><dd><strong>${big ?? '–'}</strong>${note ? `<span>${esc(note)}</span>` : ''}</dd></div>`).join('')}</dl>`;
 const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const middle = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
-const share = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : null);
 const skill = (rep, id) => { const m = rep.metrics.find((q) => q.id === id); return [m.name, m.big ? `${esc(m.big)}${m.unit ? `<small>${esc(m.unit)}</small>` : ''}` : m.score === null ? null : `${m.score}<small>/100</small>`, m.value ?? m.need]; };
 
-function yoloBox(rep) {
-  const f = S.raw.frames, seen = f.filter((q) => q.target), span = S.raw.end - S.raw.start;
-  let visits = 0; for (let i = 0; i < f.length; i++) if (f[i].target && (!f[i - 1]?.target || f[i - 1].target.id !== f[i].target.id)) visits++;
-  const near = rep.shots.filter((s) => s.target).length;
-  return facts([
-    ['Enemy in view', seen.length ? `${((seen.length / f.length) * span).toFixed(1)}<small>s</small>` : null, seen.length ? `Out of ${Math.round(span)} seconds, in ${some(visits, 'sighting')}` : S.raw.detector ? 'No enemy was spotted in this part of the clip.' : 'Enemy detection could not load in this browser. Try Chrome or Edge.'],
-    ['Head located', share(seen.filter((q) => q.target.head).length, seen.length), seen.length ? 'Of the time an enemy was in view' : ''],
-    ['Shots with an enemy in sight', rep.shots.length ? `${near}<small> of ${rep.shots.length}</small>` : null, ''],
-  ]) + (near ? `<div class="map">${shotMap(rep)}</div>` : '');
+/** The three percentages. A part the clip could not show is left out of the average. */
+const PARTS = { aim: ['head', 'placement', 'steady'], move: ['flicks', 'steadiness', 'spray'] };
+function percent(rep, id) {
+  const m = (k) => rep.metrics.find((q) => q.id === k);
+  if (id === 'track') return m('tracking').score === null ? null : parseInt(m('tracking').big, 10);
+  const got = PARTS[id].map((k) => m(k).score).filter((v) => v !== null);
+  const mean = got.length ? got.reduce((a, b) => a + b, 0) / got.length : null;
+  // Good aim is above all hitting: total accuracy makes up half of it.
+  if (id === 'aim' && rep.accuracy !== null) return Math.round(mean === null ? rep.accuracy : (rep.accuracy + mean) / 2);
+  return mean === null ? null : Math.round(mean);
 }
-function ocrBox(rep) {
-  const c = S.raw.count?.shots ?? [], left = c.map((s) => s.left).filter((v) => v != null);
-  const reloads = left.filter((v, i) => i && v > left[i - 1]).length;
-  const popped = rep.shots.filter((s) => s.dmg), banner = S.raw.game === 'fortnite', feed = game().feed || banner;
-  return facts([
-    ['Shots counted from ammo', S.raw.count?.known ? c.length : c.length || null, S.raw.count?.known && !c.length ? 'Your ammo never went down' : c.length ? `Read clearly ${Math.round(S.raw.count.sure * 100)}% of the time` : 'No ammo number could be followed in this clip. If yours is on screen, use “Mark your ammo number” by your clip and measure again.'],
-    ['Ammo', left.length ? `${left[0] + 1}<small> to </small>${left.at(-1)}` : null, left.length ? (reloads ? `With ${some(reloads, 'reload')} on the way` : 'No reload seen') : ''],
-    [banner ? 'Eliminated or knocked' : 'Kills in the feed', feed ? S.raw.kills.length : null, banner ? 'Read from the message in the middle of the screen' : feed ? 'Your own kills only' : 'Kills are read in CS2, Valorant and Fortnite.'],
-    ['Damage numbers', popped.length || null, popped.length ? `${popped.reduce((a, s) => a + s.dmg, 0)} damage added up` : 'None popped up after your shots.'],
-  ]);
+function aimBox(rep) {
+  const near = rep.shots.filter((s) => s.target).length;
+  return facts([...PARTS.aim.map((id) => skill(rep, id)), ['Shots with an enemy in sight', rep.shots.length ? `${near}<small> of ${rep.shots.length}</small>` : null, S.raw.detector ? '' : 'Enemy detection could not load in this browser. Try Chrome or Edge.']])
+    + (near ? `<div class="map">${shotMap(rep)}</div>` : '');
 }
 function moveBox(rep) {
-  const d = rep.path.filter((p) => p.d !== null).map((p) => p.d);
+  const gaps = rep.shots.slice(1).map((s, i) => s.t - rep.shots[i].t).filter((g) => g > 0.03 && g < 0.3);
+  return facts([...PARTS.move.map((id) => skill(rep, id)), ['Fastest fire', gaps.length > 2 ? `${Math.round(60 / middle(gaps) / 10) * 10}<small>/min</small>` : null, gaps.length > 2 ? 'Shots per minute while spraying' : 'Needs a burst of shots.']]);
+}
+function trackBox(rep) {
+  const f = S.raw.frames, seen = f.filter((q) => q.target), span = S.raw.end - S.raw.start, d = rep.path.filter((p) => p.d !== null).map((p) => p.d);
+  let visits = 0; for (let i = 0; i < f.length; i++) if (f[i].target && (!f[i - 1]?.target || f[i - 1].target.id !== f[i].target.id)) visits++;
   return aimChart(rep) + facts([
+    ['Crosshair on the enemy', percent(rep, 'track') === null ? null : `${percent(rep, 'track')}%`, percent(rep, 'track') === null ? skill(rep, 'tracking')[2] : 'Of the fight'],
     ['Usual distance to the head', d.length > 7 ? `${(middle(d) * 100).toFixed(1)}%` : null, d.length > 7 ? 'Of the screen’s height, while an enemy was in view' : 'Needs an enemy in view for longer.'],
-    skill(rep, 'placement'), skill(rep, 'flicks'), skill(rep, 'steadiness'),
+    skill(rep, 'reaction'),
+    ['Enemy in view', seen.length ? `${((seen.length / f.length) * span).toFixed(1)}<small>s</small>` : null, seen.length ? `Out of ${Math.round(span)} seconds, in ${some(visits, 'sighting')}` : 'No enemy was spotted in this part of the clip.'],
   ]);
 }
-function audioBox(rep) {
-  if (S.raw.sound !== 'ok') return facts([['Gunshots heard', null, 'This clip has no game sound, so your shots were found from the picture only.']]);
-  const heard = pickShots(S.raw.onsets, S.threshold), c = rep.shots.filter((s) => !s.added);
-  const both = c.filter((s) => heard.some((h) => Math.abs(h.t - s.t) < 0.08)).length;
-  const gaps = c.slice(1).map((s, i) => s.t - c[i].t).filter((g) => g > 0.03 && g < 0.3), span = S.raw.end - S.raw.start, q = S.raw.clarity;
-  const W = 560, bars = S.raw.onsets.map((o) => { const x = (((o.t - S.raw.start) / span) * W).toFixed(1), h = 6 + o.p * 58, on = heard.some((k) => Math.abs(k.t - o.t) < 0.01); return `<path class="${on ? 'bang' : 'noise'}" d="M${x} ${(35 - h / 2).toFixed(1)}v${h.toFixed(1)}"/>`; }).join('');
-  return `<div class="sound"><svg viewBox="0 0 ${W} 70" role="img" aria-label="${some(heard.length, 'gunshot')} heard through the clip">${bars}</svg><p class="key"><span><svg viewBox="0 0 14 14"><path class="bang" d="M7 1v12"/></svg>Gunshot</span><span><svg viewBox="0 0 14 14"><path class="noise" d="M7 3v8"/></svg>Other sound</span></p></div>` + facts([
-    ['Gunshots heard', heard.length, q >= 0.75 ? 'The sound is clear.' : q >= 0.5 ? 'Some other noise is mixed in.' : 'Music, voices or other guns make this hard to hear.'],
-    S.raw.count ? ['Agrees with your ammo', share(both, c.length), `${both} of ${some(c.length, 'shot')} heard at the same moment`] : null,
-    ['Fastest fire', gaps.length > 2 ? `${Math.round(60 / middle(gaps) / 10) * 10}<small>/min</small>` : null, gaps.length > 2 ? 'Shots per minute while spraying' : 'Needs a burst of shots.'],
-  ].filter(Boolean));
-}
-function matchBox(rep) {
-  const n = (k) => rep.shots.filter((s) => s.verdict === 'hit' && s.by === k && !s.edited).length, miss = rep.shots.filter((s) => s.verdict === 'miss').length;
+function dashBox(rep) {
+  const [h, sub] = headline(rep), n = (k) => rep.shots.filter((s) => s.verdict === 'hit' && s.by === k && !s.edited).length, miss = rep.shots.filter((s) => s.verdict === 'miss').length;
   const proof = [[n('number'), 'damage number'], [n('marker'), 'hitmarker'], [n('kill'), 'kill'], [n('aim'), 'crosshair on them', 'crosshair on them']].filter(([k]) => k).map(([k, a, b]) => some(k, a, b));
   const span = S.raw.end - S.raw.start, left = (t) => `${(((t - S.raw.start) / span) * 100).toFixed(2)}%`, counted = rep.from === 'count' || rep.from === 'ammo';
-  return facts([
-    ['Hits', rep.shots.length ? rep.hits : null, proof.length ? `Proof: ${proof.join(', ')}` : rep.shots.length ? '' : 'No shots were found. Make sure you fire in this part of the clip.'],
+  return `<div class="score"><h3>Total accuracy</h3><div class="big">${rep.accuracy === null ? '–' : `${rep.accuracy}<sup>%</sup>`}</div><p class="hits">${esc(h)}</p><p>${esc(sub)}</p></div>
+  ${facts([
+    ['Hits', rep.shots.length ? rep.hits : null, proof.length ? `Proof: ${proof.join(', ')}` : ''],
     ['Misses', rep.shots.length ? miss : null, rep.misses?.where && rep.misses.share >= 40 ? `Most went ${rep.misses.where} of the enemy` : ''],
     ...(rep.unsure ? [['Not sure', rep.unsure, 'Left out of your accuracy']] : []),
-    skill(rep, 'spray'),
-  ]) + `<h3>Check the shots</h3><p>Tap a time to see that moment. Tap Hit, Miss or Not sure to change it, or × if it wasn’t your shot.</p>
-    <div class="line" id="line">${rep.shots.map((s) => `<i class="${s.verdict}" style="left:${left(s.t)}"></i>`).join('')}<u id="head" style="left:${left(S.sel ? +S.sel : S.raw.start)}"></u></div>
-    <div class="chips">${rep.shots.map((s) => `<div class="chip ${s.verdict}${S.sel === s.id ? ' sel' : ''}"><button type="button" data-shot="${s.id}">${precise(s.t)}</button><button type="button" class="v" data-flip="${s.id}">${{ hit: s.dmg ? `Hit ${s.dmg}` : s.kill ? 'Kill' : 'Hit', miss: 'Miss', unsure: 'Not sure' }[s.verdict]}</button><button type="button" class="x" data-drop="${s.id}" aria-label="Remove the shot at ${precise(s.t)}">×</button></div>`).join('')}</div>
-    ${counted ? '' : `<div class="tune"><label for="sens">Wrong number of shots? Slide until it matches.</label><input type="range" id="sens" min="0.15" max="0.9" step="0.05" value="${(1.05 - S.threshold).toFixed(2)}"><div class="ends"><span>Fewer shots</span><span>More shots</span></div></div>`}
-    <div class="acts"><button type="button" class="quiet" id="add">Add a shot at the clip’s current time</button>${Object.keys(S.edits).length || S.added.length ? '<button type="button" class="quiet" id="undo">Undo my changes</button>' : ''}</div>`;
-}
-function dashBox(rep) {
-  const [h, sub] = headline(rep);
-  return `<div class="score"><h3>Total accuracy</h3><div class="big">${rep.accuracy === null ? '–' : `${rep.accuracy}<sup>%</sup>`}</div><p class="hits">${esc(h)}</p><p>${esc(sub)}</p></div>
-  ${facts(['head', 'reaction', 'tracking', 'steady'].map((id) => skill(rep, id)))}
-  ${rep.trust !== 'none' ? `<div class="trust"><b>${WORD[rep.trust]}</b><p>${esc(sources(rep))}</p>${rep.doubts.length ? `<ul>${rep.doubts.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}</div>` : ''}
+  ])}
   ${rep.tips.length ? `<h3>What to improve</h3><div class="fix">${rep.tips.map((t) => `<section><h4>${esc(t.title)}</h4><p>${esc(t.why)} <b>${esc(t.proof)}.</b></p><p><b>Fix it:</b> ${esc(t.fix)}</p><p><b>Practise:</b> ${esc(t.drill)}</p>${t.at != null ? `<button type="button" class="quiet" data-go="${t.at}">See it at ${precise(t.at)}</button>` : ''}</section>`).join('')}</div>` : ''}
+  <h3>Check the shots</h3><p>Tap a time to see that moment. Tap Hit, Miss or Not sure to change it, or × if it wasn’t your shot.</p>
+  <div class="line" id="line">${rep.shots.map((s) => `<i class="${s.verdict}" style="left:${left(s.t)}"></i>`).join('')}<u id="head" style="left:${left(S.sel ? +S.sel : S.raw.start)}"></u></div>
+  <div class="chips">${rep.shots.map((s) => `<div class="chip ${s.verdict}${S.sel === s.id ? ' sel' : ''}"><button type="button" data-shot="${s.id}">${precise(s.t)}</button><button type="button" class="v" data-flip="${s.id}">${{ hit: s.dmg ? `Hit ${s.dmg}` : s.kill ? 'Kill' : 'Hit', miss: 'Miss', unsure: 'Not sure' }[s.verdict]}</button><button type="button" class="x" data-drop="${s.id}" aria-label="Remove the shot at ${precise(s.t)}">×</button></div>`).join('')}</div>
+  ${counted ? '' : `<div class="tune"><label for="sens">Wrong number of shots? Slide until it matches.</label><input type="range" id="sens" min="0.15" max="0.9" step="0.05" value="${(1.05 - S.threshold).toFixed(2)}"><div class="ends"><span>Fewer shots</span><span>More shots</span></div></div>`}
+  <div class="acts"><button type="button" class="quiet" id="add">Add a shot at the clip’s current time</button>${Object.keys(S.edits).length || S.added.length ? '<button type="button" class="quiet" id="undo">Undo my changes</button>' : ''}</div>
+  ${rep.trust !== 'none' ? `<div class="trust"><b>${WORD[rep.trust]}</b><p>${esc(sources(rep))}</p>${rep.doubts.length ? `<ul>${rep.doubts.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}</div>` : ''}
   <div class="acts"><button type="button" class="quiet" id="copy">Copy my result</button><button type="button" class="quiet" id="again">Check another clip</button></div>`;
 }
 
 function redraw() {
   const rep = S.rep = report(S.raw, { game: game(), threshold: S.threshold, edits: S.edits, added: S.added });
   const keepScroll = document.querySelector('.chips')?.scrollTop ?? 0;
-  const draw = { yolo: yoloBox, ocr: ocrBox, move: moveBox, audio: audioBox, match: matchBox, dash: dashBox };
+  const draw = { aim: aimBox, move: moveBox, track: trackBox, dash: dashBox };
   for (const id of BOXES) $(`data-${id}`).innerHTML = draw[id](rep);
+  for (const id of SCORED) { const v = percent(rep, id), el = $(`pct-${id}`); el.textContent = v === null ? '–' : `${v}%`; el.hidden = false; }
   const [h, sub] = headline(rep);
   $('total').innerHTML = `<h2>Total accuracy</h2><div class="huge">${rep.accuracy === null ? '–' : `${rep.accuracy}%`}</div><p class="tally">${esc(h)}</p><p class="note">${esc(rep.accuracy === null ? sub : S.isDemo ? 'Demo clip' : S.raw.game ? `Read as ${game().name}, from the look of your screen` : game().id === 'other' ? 'Game not recognised. Pick it at the top if a shot looks wrong.' : `Read as ${game().name}`)}</p>`;
   $('total').hidden = false;

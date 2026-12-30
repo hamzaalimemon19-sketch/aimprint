@@ -1,6 +1,6 @@
 # Aimprint
 
-A free website that measures your aim from a gameplay clip. Drop in a video from Fortnite, Call of Duty, Counter-Strike 2, Valorant or another shooter. It finds each shot, marks hits and misses, gives an accuracy percentage and says what to practise.
+A free website that measures your aim from a gameplay clip. Drop in a video from Fortnite, Call of Duty, Counter-Strike 2, Valorant or another shooter. It finds each shot, marks hits and misses, gives your total accuracy, then a percentage each for aim, movement and tracking, and says what to practise.
 
 Clips are never uploaded. Everything runs in the visitor's browser, so hosting is free and there is no server to look after.
 
@@ -34,6 +34,6 @@ npm test
 
 ## Credits
 
-The enemy finder is a [YOLOX-nano](https://github.com/Megvii-BaseDetection/YOLOX) network (Apache 2.0) trained further for this project on drawn scenes with realistic and blocky characters, plus photos from [COCO](https://cocodataset.org) (see `tools/train-enemy.md`). It is stored as text in `models/` so that any web host will serve it, and runs with [ONNX Runtime Web](https://www.npmjs.com/package/onnxruntime-web) 1.17.3 (MIT). The demo clip was made for this project with `tools/make-demo.cjs`.
+The enemy finder is a [YOLOX-nano](https://github.com/Megvii-BaseDetection/YOLOX) network (Apache 2.0) trained further for this project on drawn scenes with realistic and blocky characters, plus photos from [COCO](https://cocodataset.org) (see `tools/train-enemy.md`). It is stored as text in `models/` so that any web host will serve it, and runs with [ONNX Runtime Web](https://www.npmjs.com/package/onnxruntime-web) 1.17.3 (MIT). The demo clip is a match recorded for this project in [Xonotic](https://xonotic.org) (GPL v3 or later), as described in `tools/demo-clip.md`.
 
 Aimprint is not connected to any of the games or companies it names.

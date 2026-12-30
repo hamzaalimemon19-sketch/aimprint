@@ -34,7 +34,7 @@
   <section class="hero" id="check">
     <div class="intro">
       <h1>See how good your aim really is</h1>
-      <p>Drop in a clip from any shooter. You get your total accuracy first, then boxes to open for every other stat.</p>
+      <p>Drop in a clip from any shooter. You get your total accuracy first, then a percentage for your aim, movement and tracking.</p>
     </div>
 
     <div class="pick" id="pick">
@@ -87,54 +87,43 @@
   <section class="total" id="total" tabindex="-1" aria-live="polite" hidden></section>
 
   <section class="results" id="results" aria-label="Your stats">
-    <p class="ready" id="ready" role="status" tabindex="-1">Press a box to see what it tracks</p>
+    <p class="ready" id="ready" role="status" tabindex="-1">Press a box to see how it works</p>
     <div class="boxes">
-      <article class="box" id="box-yolo">
-        <h2><button type="button" aria-expanded="false" aria-controls="in-yolo"><span>YOLO<small>Enemy detection and head location</small></span></button></h2>
-        <div class="in" id="in-yolo" hidden>
-          <div class="data" id="data-yolo"><p class="empty">Add a clip to see your numbers here.</p></div>
-          <h3>How it’s tracked</h3>
-          <p>A YOLO detector looks at the clip many times a second and draws a box around each enemy’s body and head. It was trained on both realistic and blocky characters, so it can handle Roblox-style games too. Every sighting is joined to the ones before and after it, which keeps the box steady while you and the enemy move.</p>
-        </div>
-      </article>
-      <article class="box" id="box-ocr">
-        <h2><button type="button" aria-expanded="false" aria-controls="in-ocr"><span>OCR<small>Ammo count and kill feed</small></span></button></h2>
-        <div class="in" id="in-ocr" hidden>
-          <div class="data" id="data-ocr"><p class="empty">Add a clip to see your numbers here.</p></div>
-          <h3>How it’s tracked</h3>
-          <p>It works out your game from the look of your screen, so it knows where the ammo number is, and reads it on every frame. Each time it drops by one, that is one shot. When it jumps back up, you reloaded. It also reads damage numbers, and your own kills in CS2, Valorant and Fortnite.</p>
+      <article class="box" id="box-aim">
+        <h2><button type="button" aria-expanded="false" aria-controls="in-aim"><span>Aim<small>Where your crosshair was as you fired</small></span><b class="pct" id="pct-aim" hidden></b></button></h2>
+        <div class="in" id="in-aim" hidden>
+          <div class="data" id="data-aim"><p class="empty">Add a clip to see your numbers here.</p></div>
+          <h3>How it works</h3>
+          <p>A YOLO detector looks at the clip many times a second and draws a box around each enemy’s body and head. For every shot, the site measures how far your crosshair was from the head at that moment.</p>
+          <p>Half of your aim percentage is your total accuracy. The other half is the average of three scores out of 100: headshot aim, crosshair placement and consistency. Half your shots on the head already counts as a full headshot score. A score this clip can’t show is left out.</p>
         </div>
       </article>
       <article class="box" id="box-move">
-        <h2><button type="button" aria-expanded="false" aria-controls="in-move"><span>Motion tracking<small>Crosshair and movement</small></span></button></h2>
+        <h2><button type="button" aria-expanded="false" aria-controls="in-move"><span>Movement<small>How smoothly you move your crosshair</small></span><b class="pct" id="pct-move" hidden></b></button></h2>
         <div class="in" id="in-move" hidden>
           <div class="data" id="data-move"><p class="empty">Add a clip to see your numbers here.</p></div>
-          <h3>How it’s tracked</h3>
-          <p>It compares each frame with the one before to measure how your view turned. Together with the enemy’s position, that gives the distance from your crosshair to their head all the way through the fight.</p>
+          <h3>How it works</h3>
+          <p>Each frame is compared with the one before it to measure how far your view turned. That shows when you snap past an enemy and pull back, when your aim shakes, and whether your spray stays on target.</p>
+          <p>Your movement percentage is the average of your flick, steadiness and spray scores. A score this clip can’t show is left out.</p>
         </div>
       </article>
-      <article class="box" id="box-audio">
-        <h2><button type="button" aria-expanded="false" aria-controls="in-audio"><span>Audio<small>Shots in your game sound</small></span></button></h2>
-        <div class="in" id="in-audio" hidden>
-          <div class="data" id="data-audio"><p class="empty">Add a clip to see your numbers here.</p></div>
-          <h3>How it’s tracked</h3>
-          <p>It listens for the sharp bang of your gun and measures how loud and sudden each one is. The bangs give every shot its exact moment, and take over the counting when there is no ammo number to read.</p>
-        </div>
-      </article>
-      <article class="box" id="box-match">
-        <h2><button type="button" aria-expanded="false" aria-controls="in-match"><span>Shot-event matching<small>Shots, targets, aim position and hit evidence</small></span></button></h2>
-        <div class="in" id="in-match" hidden>
-          <div class="data" id="data-match"><p class="empty">Add a clip to see your numbers here.</p></div>
-          <h3>How it’s tracked</h3>
-          <p>Each shot is paired with what was on screen as you fired. A damage number, a hitmarker or a kill proves a hit. With no proof on screen, it’s a hit if your crosshair was on the enemy’s body or head, and a miss if it wasn’t. If it can’t tell, it says “Not sure” and leaves the shot out.</p>
+      <article class="box" id="box-track">
+        <h2><button type="button" aria-expanded="false" aria-controls="in-track"><span>Tracking<small>How well you stay on a moving enemy</small></span><b class="pct" id="pct-track" hidden></b></button></h2>
+        <div class="in" id="in-track" hidden>
+          <div class="data" id="data-track"><p class="empty">Add a clip to see your numbers here.</p></div>
+          <h3>How it works</h3>
+          <p>Every sighting of an enemy is joined to the ones before and after it, so the site can follow them while you both move.</p>
+          <p>Your tracking percentage is how much of the fight your crosshair was on the enemy’s body or head. The fight is the time around your shots, while an enemy was in view.</p>
         </div>
       </article>
       <article class="box" id="box-dash">
-        <h2><button type="button" aria-expanded="false" aria-controls="in-dash"><span>Player accuracy dashboard<small>Accuracy, headshot aim, reaction time, tracking and consistency</small></span></button></h2>
+        <h2><button type="button" aria-expanded="false" aria-controls="in-dash"><span>Player accuracy dashboard<small>Your hits, what to improve, and every shot</small></span></button></h2>
         <div class="in" id="in-dash" hidden>
           <div class="data" id="data-dash"><p class="empty">Add a clip to see your numbers here.</p></div>
-          <h3>How it’s tracked</h3>
-          <p>Accuracy is hits divided by the shots that could be judged. Headshot aim is how often your crosshair was on the head as you fired. Reaction time runs from an enemy coming into view to your first shot. Tracking is how much of the fight your crosshair stayed on them, and consistency is how little your aim varies from shot to shot. Games don’t put their hit data in a video, so this is a careful reading and not the game’s own number. In Valorant and CS2, bullets also spread away from the crosshair, so shots judged by aim are an estimate.</p>
+          <h3>How it works</h3>
+          <p>Accuracy is hits divided by the shots that could be judged. The site works out your game from the look of your screen and reads the ammo number on every frame. Each time it drops by one, that is one shot. If there is no ammo number to read, it listens for the bang of your gun.</p>
+          <p>A damage number, a hitmarker or a kill proves a hit. With no proof on screen, it’s a hit if your crosshair was on the enemy and a miss if it wasn’t. If it can’t tell, it says “Not sure” and leaves the shot out.</p>
+          <p>Games don’t put their hit data in a video, so this is a careful reading and not the game’s own number. In Valorant and CS2, bullets also spread away from the crosshair, so shots judged by aim are an estimate.</p>
         </div>
       </article>
     </div>
@@ -143,7 +132,7 @@
 
 <footer>
   <p>Aimprint is a free fan-made tool. It isn’t connected to any of the games or companies named here.</p>
-  <p>Enemy detection is built on YOLOX (Apache 2.0) and runs with ONNX Runtime Web (MIT).</p>
+  <p>Enemy detection is built on YOLOX (Apache 2.0) and runs with ONNX Runtime Web (MIT). The demo clip was recorded in <a href="https://xonotic.org" rel="noopener">Xonotic</a>, a free open-source shooter (GPL).</p>
 </footer>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="print" viewBox="0 0 40 40"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M20 3a17 17 0 0 1 17 17M36 26a17 17 0 0 1-11 10M20 37A17 17 0 0 1 4 14M7.500 9A17 17 0 0 1 14 4"/><path d="M30.500 20.500a10.500 10.500 0 1 1-6-10M28 13.500l.4.5M29 26l-.6 1"/><path d="M20 15.500a4.600 4.600 0 1 1-4.500 5.500"/></g></symbol></svg>
