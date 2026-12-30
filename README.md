@@ -15,7 +15,7 @@ Clips are never uploaded. Everything runs in the visitor's browser, so hosting i
 | Reads damage numbers | `js/numbers.js`, `js/digits.js` |
 | Turns jumpy sightings into one steady box per enemy | `js/track.js` |
 | Works out hits, skill scores and advice | `js/score.js` |
-| Draws the background | `js/rings.js`, `js/embers.js` |
+| Draws the background | `js/rings.js` |
 | The list of games | `js/games.js` |
 
 ## Run it on your computer

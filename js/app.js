@@ -2,7 +2,6 @@ import { GAMES, gameById, ruleFor } from './games.js';
 import { analyze, loadDetector, findPicture } from './analyze.js';
 import { report } from './score.js';
 import { startRings } from './rings.js';
-import { startEmbers } from './embers.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -15,7 +14,6 @@ const store = {
 
 const video = $('video'), overlay = $('overlay');
 startRings($('rings'));
-const embers = startEmbers($('embers'));
 const WHOLE = { x: 0, y: 0, w: 1, h: 1 };
 const S = { game: gameById(store.get('aimprint.game', 'fortnite')), blob: null, url: null, isDemo: false, box: null, rect: WHOLE, aim: { x: 0.5, y: 0.5 }, raw: null, rep: null, edits: {}, added: [], threshold: 0.55, sel: null, run: null, savedId: null };
 
@@ -234,7 +232,6 @@ async function run() {
   clearOverlay();
   $('go').disabled = true; $('go').textContent = 'Measuring your aim';
   $('setup').inert = true; $('demo').disabled = true;
-  embers.pause(); // leave the whole processor to the clip
   if (innerWidth <= 860) $('viewer').scrollIntoView({ block: 'center' });
   try {
     S.raw = await analyze(video, S.blob, { start, end, view: game().view, numbers: game().numbers, rect: S.rect, aim: S.aim, ammoBox: S.box, screen: $('screen'), signal: ctl.signal }, {
@@ -261,7 +258,6 @@ async function run() {
     $('go').disabled = false; $('go').textContent = S.raw ? 'Measure again' : 'Measure my aim';
     video.controls = true;
     clearOverlay();
-    embers.resume();
   }
 }
 $('go').addEventListener('click', run);
