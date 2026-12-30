@@ -79,6 +79,7 @@ h1{color:var(--ink)}
 .panel .go:disabled{background:#dedede;color:#555}
 .panel :focus-visible,.menu :focus-visible{outline-color:#0b6fa4}
 .gets{list-style:none;margin:0 0 auto;padding:0;display:grid}
+.rule{font-size:15px;font-weight:600;line-height:1.4}.rule:empty{display:none}
 .gets li{line-height:1.4;padding:9px 0;border-top:1.5px solid #0b0b0b24;color:#444}.gets li:first-child{border-top:0}
 .gets b{display:block;font:800 25px/1.1 var(--h);color:var(--ink)}
 input[type=search],select{width:100%;min-height:46px;padding:8px 14px;background:var(--ink2);border:1.5px solid #ffffff38;border-radius:10px;font-size:16px}

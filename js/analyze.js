@@ -4,6 +4,7 @@
 import { toMono, findOnsets, rateOnsets, clarity } from './audio.js';
 import { MOTION_W, MOTION_H, MARK, MARK_SIDE } from './vision.js';
 import { solve } from './track.js';
+import { NUM_W, NUM_H, NUM_PX, NUM_UP } from './numbers.js';
 
 const ZOOM = 0.38, WIDE = 0.72; // side of the two looks around the crosshair, in screen heights
 const DET = 320;
@@ -37,7 +38,7 @@ function pool(workers) {
   });
 }
 
-let finderPromise, signalPromise;
+let finderPromise, signalPromise, numberPromise;
 /** Loads the person finder once. Resolves to null only where it truly cannot run. */
 export function loadDetector() {
   finderPromise ??= (async () => {
@@ -64,6 +65,16 @@ function loadSignals() {
   return signalPromise;
 }
 
+function loadNumbers() {
+  numberPromise ??= start('numbers-worker.js', { type: 'module' }).then((w) => { const call = pool([w]); return async (pic) => (await call({ pic })).nums; })
+    .catch(async () => {
+      const { readNumbers } = await import('./numbers.js');
+      const g = Object.assign(document.createElement('canvas'), { width: NUM_W, height: NUM_H }).getContext('2d', { willReadFrequently: true });
+      return async (pic) => { g.drawImage(pic, 0, 0); pic.close?.(); return readNumbers(g.getImageData(0, 0, NUM_W, NUM_H).data); };
+    });
+  return numberPromise;
+}
+
 /* ---------- sound ---------- */
 async function readAudio(blob, from, to) {
   try {
@@ -73,7 +84,7 @@ async function readAudio(blob, from, to) {
     let peak = 0;
     for (let i = 0; i < x.length; i += 7) peak = Math.max(peak, Math.abs(x[i]));
     if (peak < 0.004) return { onsets: [], state: 'silent', clarity: 0 };
-    const onsets = rateOnsets(findOnsets(x, buf.sampleRate)).map((o) => ({ t: o.t + from, p: o.p, rise: o.rise }));
+    const onsets = rateOnsets(findOnsets(x, buf.sampleRate)).map((o) => ({ t: o.t + from, p: o.p, rise: o.rise, l: o.level }));
     return { onsets, state: 'ok', clarity: clarity(onsets) };
   } catch (e) {
     console.warn('No readable sound', e);
@@ -116,14 +127,14 @@ export function seek(video, t) {
 
 /* ---------- the measuring run ---------- */
 /**
- * opt: { start, end, view: 'first'|'third', rect, aim:{x,y}, ammoBox, signal, screen:<canvas> }
+ * opt: { start, end, view: 'first'|'third', numbers: read damage numbers, rect, aim:{x,y}, ammoBox, signal, screen:<canvas> }
  * rect and aim are fractions of the video. onStage(text), onShow({done, box, frame, shotsHeard, onTarget})
  */
 export async function analyze(video, blob, opt, { onStage, onShow }) {
   const { start: from, end: to, signal } = opt;
   const stop = () => { if (signal?.aborted) throw new DOMException('Stopped', 'AbortError'); };
   onStage('Listening for gunshots');
-  const [sound, find, newSignals] = await Promise.all([readAudio(blob, from, to), loadDetector(), loadSignals()]);
+  const [sound, find, newSignals, numbers] = await Promise.all([readAudio(blob, from, to), loadDetector(), loadSignals(), opt.numbers ? loadNumbers() : null]);
   stop();
   const read = newSignals();
 
@@ -165,6 +176,11 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
       mark: square('mark', MARK, MARK_SIDE),
       ammo: opt.ammoBox ? cut('ammo', 64, 32, opt.ammoBox.x * VW, opt.ammoBox.y * VH, opt.ammoBox.w * VW, opt.ammoBox.h * VH) : undefined,
     }).then((m) => Object.assign(f, m))];
+    // Damage numbers only matter around a shot: just before it, to know what was already on screen, and a while after.
+    if (numbers && (!likely.length || likely.some((s) => t - s > -0.25 && t - s < 1.1))) {
+      const w = (NUM_W / NUM_PX) * H, h = (NUM_H / NUM_PX) * H;
+      jobs.push(numbers(cut('nums', NUM_W, NUM_H, ax - w / 2, ay - h * NUM_UP, w, h)).then((r) => { f.nums = r; }));
+    }
     const busy = likely.some((s) => t - s > -0.35 && t - s < 0.3);
     if (find && (busy || t - lastSeen < 0.3 || t - lastLook > 0.08)) {
       lastLook = t; f.looked = true;

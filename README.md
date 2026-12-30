@@ -12,6 +12,7 @@ Clips are never uploaded. Everything runs in the visitor's browser, so hosting i
 | Reads hitmarkers, aim movement and the ammo counter | `js/vision.js` |
 | Plays the clip and shares the work out to background workers | `js/analyze.js`, `js/signals.js` |
 | Spots enemies with MediaPipe | `js/detect-core.js`, `js/detect-worker.js` |
+| Reads damage numbers | `js/numbers.js`, `js/digits.js` |
 | Turns jumpy sightings into one steady box per enemy | `js/track.js` |
 | Works out hits, skill scores and advice | `js/score.js` |
 | Draws the background | `js/rings.js`, `js/embers.js` |

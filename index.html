@@ -90,6 +90,7 @@
           <button type="button" class="quiet wide" id="ammoBtn">Music in the clip? Mark your ammo number</button>
           <button type="button" class="quiet wide" id="aimBtn">Crosshair not in the middle? Show me where</button>
         </div>
+        <p class="rule" id="rule"></p>
         <button type="button" class="go" id="go" disabled>Measure my aim</button>
         <button type="button" class="quiet wide" id="demo">No clip yet? Try the demo clip</button>
         <p class="err" id="err" role="alert" hidden></p>
@@ -106,7 +107,7 @@
     <h2>How it works</h2>
     <ol class="steps">
       <li><svg viewBox="0 0 120 70" aria-hidden="true"><path class="l" d="M4 35h14l4-9 5 18 5-9h9"/><path class="a" d="M41 35l3-31 5 62 4-50 4 38 4-25 3 6"/><path class="l" d="M64 35h8"/><path class="a" d="M72 35l3-31 5 62 4-50 4 38 4-25 3 6"/><path class="l" d="M95 35h21"/></svg><h3>It listens for your gun</h3><p>Your own shots are the loudest, sharpest sounds in the clip, and they all sound alike. Each one gets a time stamp.</p></li>
-      <li><svg viewBox="0 0 120 70" aria-hidden="true"><path class="l" d="M46 21l9 9M74 21l-9 9M46 49l9-9M74 49l-9-9" style="stroke-width:5"/><path class="a" d="M60 25v6M60 39v6M50 35h6M64 35h6"/></svg><h3>It checks each shot</h3><p>In games with hitmarkers, it looks for the X. Without them, it finds the enemy and checks that your crosshair was on them. If it can’t tell, it says so instead of calling it a miss.</p></li>
+      <li><svg viewBox="0 0 120 70" aria-hidden="true"><path class="l" d="M46 21l9 9M74 21l-9 9M46 49l9-9M74 49l-9-9" style="stroke-width:5"/><path class="a" d="M60 25v6M60 39v6M50 35h6M64 35h6"/></svg><h3>It checks each shot</h3><p>It goes by the game’s own rules. A damage number or an X hitmarker after a shot is a hit. In games without them, it finds the enemy and checks that your crosshair was on them. If it can’t tell, it says so instead of calling it a miss.</p></li>
       <li><svg viewBox="0 0 120 70" aria-hidden="true"><path class="l" d="M8 52C28 60 30 18 52 22s18 34 34 26 12-22 26-28"/><circle class="f" cx="52" cy="22" r="5"/><circle class="f" cx="86" cy="48" r="5"/><circle class="f" cx="112" cy="20" r="5"/></svg><h3>It follows your aim</h3><p>It measures how your view moves and how well it stays on enemies, then scores tracking, flicks, spray control and more.</p></li>
     </ol>
     <div class="honest"><h3>How exact is it?</h3><p>It reads the video the way a careful friend would, so it can be wrong on blurry clips, loud music or crowded fights. Every result shows how sure it is, and you can fix any shot it got wrong. Your percentage updates straight away. The 0 to 100 skill scores are Aimprint’s own scale, not an official rank.</p></div>
@@ -124,7 +125,7 @@
       <div><dt>What clip works best?</dt><dd>15 to 60 seconds of you shooting, at 720p or higher, with game sound. Record straight from the game rather than filming the screen.</dd></div>
       <div><dt>Does it work on a phone?</dt><dd>Yes. Phones take longer, so keep clips short and leave the tab open until it finishes.</dd></div>
       <div><dt>My clip has music. Now what?</dt><dd>Mark your ammo number before you start. Aimprint then counts a shot each time that number changes.</dd></div>
-      <div><dt>Why does a shot say “Not sure”?</dt><dd>No hitmarker showed and no enemy could be seen, so Aimprint won’t guess. Tap it to mark it as a hit or a miss and your percentage updates.</dd></div>
+      <div><dt>Why does a shot say “Not sure”?</dt><dd>No damage number or hitmarker showed and no enemy could be seen, so Aimprint won’t guess. Tap it to mark it as a hit or a miss and your percentage updates.</dd></div>
       <div><dt>Why is a skill blank?</dt><dd>The clip didn’t show enough of it. Flicks, for example, need at least three quick snaps before a score means anything.</dd></div>
     </dl>
   </section>

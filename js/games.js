@@ -1,5 +1,6 @@
 // marker: the game normally shows a hitmarker, so hits can be read straight off the screen.
 // Otherwise a shot counts when the crosshair was on an enemy as it was fired.
+// numbers: the game can show damage numbers, so a number popping up after a shot is a hit.
 // view: 'third' ignores the player's own character.
 export const GAMES = [
   ['fortnite', 'Fortnite', 'Most played', 1, 'third'],
@@ -32,6 +33,14 @@ export const GAMES = [
   ['counter-blox', 'Counter Blox', 'Roblox', 0, 'first'],
   ['aim-trainer', 'Aim trainer', 'Other', 0, 'first'],
   ['other', 'Any other shooter', 'Other', 1, 'first'],
-].map(([id, name, group, marker, view]) => ({ id, name, group, marker: !!marker, view }));
+].map(([id, name, group, marker, view]) => ({ id, name, group, marker: !!marker, numbers: !!marker || id === 'tf2', view }));
 
 export const gameById = (id) => GAMES.find((g) => g.id === id) ?? GAMES[0];
+
+/** The game's own sign that a shot landed, in plain words. */
+export const ruleFor = (g) => {
+  if (['fortnite', 'apex', 'free-fire', 'destiny-2', 'the-finals', 'rivals-roblox', 'arsenal'].includes(g.id)) return `In ${g.name}, a shot is a hit when a damage number or hitmarker pops up.`;
+  if (g.marker) return `${g.id === 'other' ? 'A' : `In ${g.name}, a`} shot is a hit when the hitmarker shows, or a damage number if you have them on.`;
+  if (g.id === 'aim-trainer') return 'In aim trainers, a shot is a hit when your crosshair is on the target.';
+  return `${g.name} shows no hitmarkers, so a shot is a hit when your crosshair is on an enemy.`;
+};

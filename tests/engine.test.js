@@ -4,7 +4,7 @@ import { findOnsets, rateOnsets, pickShots } from '../js/audio.js';
 import { aimMotion, hitmarker, digitMask, maskChange, MARK, MOTION_W, MOTION_H } from '../js/vision.js';
 import { solve } from '../js/track.js';
 import { report } from '../js/score.js';
-import { gameById, GAMES } from '../js/games.js';
+import { GAMES, gameById, ruleFor } from '../js/games.js';
 
 let seed = 5;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -90,6 +90,11 @@ test('an empty clip gives no score rather than a made-up one', () => {
   assert.ok(rep.metrics.every((m) => m.score === null));
 });
 
+test('every game has a rule for what counts as a hit', () => {
+  assert.match(ruleFor(gameById('fortnite')), /damage number/);
+  assert.match(ruleFor(gameById('cs2')), /crosshair/);
+});
+
 test('every game id is unique', () => assert.equal(new Set(GAMES.map((g) => g.id)).size, GAMES.length));
 
 test('the demo clip is read within five points of its true accuracy', async () => {
@@ -116,6 +121,18 @@ test('a couple of stray marks do not turn shots on the enemy into misses', () =>
   const flash = (t) => (Math.abs(t - 1.05) < 0.03 || Math.abs(t - 1.35) < 0.03 ? 60 : 0);
   const r = report({ ...quick(200, (t) => ({ x: flash(t), target: { x: 0, y: 0, w: 0.05, h: 0.12 } })), onsets: every(12) }, { game: { marker: true } });
   assert.equal(r.accuracy, 100);
+});
+
+test('damage numbers after a shot make it a hit; ammo and fixed numbers do not', () => {
+  const nums = (t) => {
+    const list = [{ x: 0.1, y: -0.16, h: 0.03, v: 61, s: 0.99 }, { x: 0, y: 0.1, h: 0.03, v: 30 - Math.floor(t / 0.3), s: 0.99 }];
+    for (const [at, v] of [[1.06, 48], [1.66, 33], [2.26, 48]]) if (t > at && t < at + 0.4) list.push({ x: 0.03, y: -0.05 - (t - at) * 0.15, h: 0.03, v, s: 0.99 });
+    return list;
+  };
+  const r = report({ ...quick(200, (t) => ({ nums: nums(t) })), onsets: every(6) }, { game: { marker: true } });
+  assert.deepEqual(r.shots.map((s) => s.dmg), [48, null, 33, null, 48, null]);
+  assert.equal(r.method, 'numbers');
+  assert.equal(r.accuracy, 50);
 });
 
 test('the enemy box is steadier than what the detector reports', () => {

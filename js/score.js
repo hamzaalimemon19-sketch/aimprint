@@ -38,6 +38,39 @@ function markerSpot(frames, shots) {
   return best;
 }
 
+/**
+ * Damage numbers that popped up: [{ t, v }]. Numbers that were already there, sit still like the
+ * rest of the screen furniture, or count down like ammo are left out.
+ */
+export function damageNumbers(frames) {
+  const tracks = [];
+  for (const f of frames) for (const n of f.nums ?? []) {
+    if (n.y < -0.27 || n.y > 0.14) continue;
+    const k = tracks.findLast((q) => q.v === n.v && f.t - q.end < 0.35 && f.t > q.end && Math.hypot(n.x - q.x, n.y - q.y) < 0.03 + (f.t - q.end) * 0.9);
+    if (k) { k.moved = Math.max(k.moved, Math.hypot(n.x - k.x0, n.y - k.y0)); Object.assign(k, { x: n.x, y: n.y, end: f.t }); k.n++; k.s = Math.max(k.s, n.s); } else tracks.push({ v: n.v, t: f.t, end: f.t, x: n.x, y: n.y, x0: n.x, y0: n.y, h: n.h, n: 1, s: n.s, moved: 0 });
+  }
+  const near = (a, b, d) => Math.hypot(a.x0 - b.x, a.y0 - b.y) < d;
+  return tracks.filter((k) => {
+    if (k.n < (k.v < 10 ? 4 : 2)) return false;
+    if (k.end - k.t > 0.55 && k.moved < 0.006) return false;
+    // Something in the same place just before: a rising total is another hit, anything else is not.
+    const was = tracks.findLast((q) => q !== k && q.n >= 2 && q.t < k.t && k.t - q.end < 0.4 && near(k, q, 0.05));
+    if (was && (was.v >= k.v || String(was.v).length > String(k.v).length)) return false;
+    return !tracks.some((q) => q !== k && q.n >= 2 && Math.abs(q.v - k.v) === 1 && Math.hypot(q.x0 - k.x0, q.y0 - k.y0) < 0.02 && Math.abs(q.t - k.t) < 1.5);
+  }).map(({ t, v }) => ({ t, v }));
+}
+
+/** Gives each number to the shot that caused it: the latest one just before it. */
+function shareOut(events, shots) {
+  const got = new Map();
+  for (const e of events) {
+    const before = shots.map((s, i) => [e.t - s.t, i]).filter(([d]) => d > -0.05 && d < 0.8).sort((a, b) => a[0] - b[0]);
+    const pick = before.find(([d], n) => n === 0 || d < 0.35 ? !got.has(before[n][1]) : false);
+    if (pick) got.set(pick[1], e.v);
+  }
+  return got;
+}
+
 function dedupe(ts, gap) {
   const out = [];
   for (const s of ts.sort((a, b) => a.t - b.t)) if (!out.length || s.t - out.at(-1).t >= gap) out.push(s);
@@ -69,7 +102,7 @@ const PAD = 0.006; // about 6 pixels at 1080p, the width of the crosshair itself
 export function report(input, { game, threshold = 0.55, edits = {}, added = [] }) {
   let raw = input;
   const { from, list } = shotTimes(raw, threshold);
-  const all = [...list.map((s) => ({ t: s.t })), ...added.map((t) => ({ t, added: true }))].sort((a, b) => a.t - b.t);
+  let all = [...list.map((s) => ({ t: s.t, l: s.l })), ...added.map((t) => ({ t, added: true }))].sort((a, b) => a.t - b.t);
 
   const spot = markerSpot(raw.frames, all), levels = markerLevels(raw.frames, spot);
   // Hitmarkers give away the exact aiming point, so measure enemies from there.
@@ -86,6 +119,11 @@ export function report(input, { game, threshold = 0.55, edits = {}, added = [] }
   for (let i = 1; i < frames.length; i++) if (isUp(i) && !isUp(i - 1)) { ups++; if (all.some((s) => frames[i].t - s.t > -0.06 && frames[i].t - s.t < 0.35)) near++; }
   const marks = (ups >= 2 || (longest >= 3 && game.marker)) && near / ups > 0.55 && (game.marker || near >= 4);
 
+  const popped = damageNumbers(raw.frames);
+  let damage = shareOut(popped, all);
+  // A confirmed hit shows how loud the player's gun is. Far quieter sounds are not that gun.
+  const loud = Math.min(...[...damage.keys()].map((i) => all[i].l ?? Infinity));
+  if (Number.isFinite(loud) && from === 'sound') { all = all.filter((s, i) => s.added || damage.has(i) || !(s.l < loud - 6.5)); damage = shareOut(popped, all); }
   const seen = all.map((s, n) => {
     const next = all[n + 1]?.t ?? 1e9;
     let target = null, gapT = 0.13, mk = 0, before = 0, lead = 0, on = false, onT = 1, aimed = null;
@@ -99,14 +137,15 @@ export function report(input, { game, threshold = 0.55, edits = {}, added = [] }
       if (Math.abs(d) < 0.12 && f.ok) lead += f.dx;
     }
     const marked = marks && mk > (on ? markMin * 0.7 : markMin) && mk > before * 0.8;
-    return { ...s, target: aimed ?? target, on, lead, marked };
+    const dmg = damage.get(n) ?? null;
+    return { ...s, target: aimed ?? target, on, lead, dmg, marked: marked || dmg !== null };
   });
 
-  // A missing hitmarker only proves a miss if this clip shows them dependably. Check that against
+  // A missing hitmarker or damage number only proves a miss if this clip shows them dependably. Check that against
   // the shots where the crosshair was plainly on an enemy: most of those should have one.
   const withMark = seen.filter((s) => s.marked), onEnemy = seen.filter((s) => s.on);
   const steady = withMark.length >= 3 && (onEnemy.length >= 4 ? onEnemy.filter((s) => s.marked).length >= onEnemy.length * 0.45 : withMark.length >= seen.length * 0.15);
-  const method = steady ? 'marker' : withMark.length ? 'both' : 'aim';
+  const method = steady ? (damage.size >= withMark.length / 2 ? 'numbers' : 'marker') : withMark.length ? 'both' : 'aim';
 
   const shots = seen.map((s) => {
     let verdict;
@@ -117,7 +156,7 @@ export function report(input, { game, threshold = 0.55, edits = {}, added = [] }
     const id = s.t.toFixed(2);
     const made = verdict;
     if (edits[id]) verdict = edits[id];
-    return { id, t: s.t, verdict, edited: !!edits[id] && edits[id] !== made, added: !!s.added, target: s.target, on: s.on, lead: s.lead };
+    return { id, t: s.t, verdict, edited: !!edits[id] && edits[id] !== made, added: !!s.added, target: s.target, on: s.on, lead: s.lead, dmg: verdict === 'hit' ? s.dmg : null };
   }).filter((s) => s.verdict !== 'gone');
 
   const hits = shots.filter((s) => s.verdict === 'hit').length;
@@ -142,10 +181,10 @@ export function report(input, { game, threshold = 0.55, edits = {}, added = [] }
   const doubts = [];
   if (from === 'sound' && raw.clarity < 0.6) doubts.push('Music, voices or other gunfire made some of your shots hard to pick out.');
   if (from === 'flash') doubts.push('This clip has no game sound, so shots were found from muzzle flashes only.');
-  if (method !== 'marker' && !raw.detector) doubts.push('Enemy detection could not load in this browser. Try Chrome or Edge, or mark the shots yourself below.');
+  if ((method === 'aim' || method === 'both') && !raw.detector) doubts.push('Enemy detection could not load in this browser. Try Chrome or Edge, or mark the shots yourself below.');
   else if (unsure) doubts.push(`${unsure} ${unsure === 1 ? 'shot' : 'shots'} couldn’t be judged because no enemy or hitmarker was visible. ${unsure === 1 ? 'It is' : 'They are'} left out of the percentage.`);
-  if (method === 'both' && raw.detector) doubts.push('Hitmarkers were hard to read here, so a shot also counts as a hit when your crosshair was on an enemy.');
-  if (method === 'aim' && raw.detector) doubts.push(game.marker ? 'No hitmarkers were found, so a shot counts as a hit when your crosshair was on an enemy.' : 'This game shows no hitmarkers, so a shot counts as a hit when your crosshair was on an enemy.');
+  if (method === 'both' && raw.detector) doubts.push('Hitmarkers and damage numbers were only readable on some shots. The others count as hits when your crosshair was on an enemy.');
+  if (method === 'aim' && raw.detector) doubts.push(game.marker ? 'No hitmarkers or damage numbers were found, so a shot counts as a hit when your crosshair was on an enemy.' : 'This game shows no hitmarkers, so a shot counts as a hit when your crosshair was on an enemy.');
   if (judged >= 4 && !hits && method === 'aim') doubts.unshift('Zero hits is unusual. If your crosshair isn’t in the middle of the picture, mark where it is above and measure again.');
   if (shots.length && shots.length < 8) doubts.push('Only a few shots were found. A longer clip gives a steadier number.');
   const trust = !shots.length ? 'none' : doubts.length === 0 ? 'high' : unsure > shots.length * 0.4 || (judged >= 4 && !hits) || doubts.length > 2 || from === 'flash' ? 'low' : 'medium';

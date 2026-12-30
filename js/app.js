@@ -1,4 +1,4 @@
-import { GAMES, gameById } from './games.js';
+import { GAMES, gameById, ruleFor } from './games.js';
 import { analyze, loadDetector, findPicture } from './analyze.js';
 import { report } from './score.js';
 import { startRings } from './rings.js';
@@ -20,7 +20,7 @@ const WHOLE = { x: 0, y: 0, w: 1, h: 1 };
 const S = { game: gameById(store.get('aimprint.game', 'fortnite')), blob: null, url: null, isDemo: false, box: null, rect: WHOLE, aim: { x: 0.5, y: 0.5 }, raw: null, rep: null, edits: {}, added: [], threshold: 0.55, sel: null, run: null, savedId: null };
 
 // The demo clip is a first-person game with hitmarkers, whatever game is picked.
-const game = () => (S.isDemo ? { marker: true, view: 'first' } : S.game);
+const game = () => (S.isDemo ? { marker: true, numbers: false, view: 'first' } : S.game);
 
 /* ---------- picking a game ---------- */
 function drawGames() {
@@ -35,6 +35,7 @@ function drawGames() {
   if (!$('gameList').querySelector('[tabindex="0"]')) $('gameList').querySelector('button')?.setAttribute('tabindex', '0');
   const top = GAMES.slice(0, 4);
   $('tiles').innerHTML = top.map((g) => `<button type="button" class="tile" aria-pressed="${g.id === S.game.id}" data-id="${g.id}">${esc(g.name)}<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 21l8 8 16-18"/></svg></button>`).join('');
+  $('rule').textContent = S.isDemo ? '' : ruleFor(S.game);
   const other = !top.includes(S.game);
   $('more').textContent = other ? S.game.name : 'More games';
   $('more').classList.toggle('on', other);
@@ -119,6 +120,7 @@ async function useClip(blob, isDemo = false) {
   $('go').disabled = false;
   $('go').textContent = 'Measure my aim';
   $('demo').textContent = 'Use a different clip';
+  drawGames();
   clearOverlay();
   loadDetector();
   return true;
@@ -235,7 +237,7 @@ async function run() {
   embers.pause(); // leave the whole processor to the clip
   if (innerWidth <= 860) $('viewer').scrollIntoView({ block: 'center' });
   try {
-    S.raw = await analyze(video, S.blob, { start, end, view: game().view, rect: S.rect, aim: S.aim, ammoBox: S.box, screen: $('screen'), signal: ctl.signal }, {
+    S.raw = await analyze(video, S.blob, { start, end, view: game().view, numbers: game().numbers, rect: S.rect, aim: S.aim, ammoBox: S.box, screen: $('screen'), signal: ctl.signal }, {
       onStage(text) { $('liveStage').textContent = text; },
       onShow(p) {
         $('screen').hidden = false;
@@ -303,7 +305,7 @@ function redraw() {
     <div class="big">${rep.accuracy === null ? '–' : `${rep.accuracy}<sup>%</sup>`}</div>
     <h2 tabindex="-1">${esc(h)}</h2>
     <p class="sub">${esc(sub)}</p>
-    ${rep.trust !== 'none' ? `<div class="trust"><b>${WORD[rep.trust]}</b>${rep.doubts.length ? `<ul>${rep.doubts.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : `Shots came through clearly and ${rep.method === 'marker' ? 'hits were read from your hitmarkers' : 'enemies were easy to spot'}.`}</div>` : ''}
+    ${rep.trust !== 'none' ? `<div class="trust"><b>${WORD[rep.trust]}</b>${rep.doubts.length ? `<ul>${rep.doubts.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : `Shots came through clearly and ${{ numbers: 'hits were read from your damage numbers', marker: 'hits were read from your hitmarkers' }[rep.method] ?? 'enemies were easy to spot'}.`}</div>` : ''}
     <div class="acts"><button type="button" class="quiet" id="copy">Copy my result</button><button type="button" class="quiet" id="again">Check another clip</button></div>
   </div><div class="map">${shotMap(rep)}</div></div>
   ${rep.tips.length ? `<h2 class="fixhead" id="fixes">What to improve</h2><div class="fix">${rep.tips.map((t) => `<article><h3>${esc(t.title)}</h3><p>${esc(t.why)}</p><p class="proof">${esc(t.proof)}</p><div><b>Fix it</b><p>${esc(t.fix)}</p></div><div><b>Practise</b><p>${esc(t.drill)}</p></div>${t.at != null ? `<button type="button" class="quiet" data-go="${t.at}">See it at ${precise(t.at)}</button>` : ''}</article>`).join('')}</div>` : ''}
@@ -311,7 +313,7 @@ function redraw() {
     <div class="skills">${rep.metrics.map((m) => `<div class="skill"><b>${esc(m.name)}</b><strong>${m.score ?? '–'}</strong><span class="bar"><i style="width:${m.score ?? 0}%;${m.score !== null && m.score < 50 ? 'background:var(--miss)' : ''}"></i></span><small>${esc(m.value ?? m.need)}</small></div>`).join('')}</div></div>
   <div class="block shots" id="shots"><h2>Check the shots</h2><p>Tap a time to see that moment. Tap Hit, Miss or Not sure to change it, or × if it wasn’t your shot.</p>
     <div class="line" id="line">${rep.shots.map((s) => `<i class="${s.verdict}" style="left:${left(s.t)}"></i>`).join('')}<u id="head" style="left:${left(S.sel ? +S.sel : S.raw.start)}"></u></div>
-    <div class="chips">${rep.shots.map((s) => `<div class="chip ${s.verdict}${S.sel === s.id ? ' sel' : ''}"><button type="button" data-shot="${s.id}">${precise(s.t)}</button><button type="button" class="v" data-flip="${s.id}">${{ hit: 'Hit', miss: 'Miss', unsure: 'Not sure' }[s.verdict]}</button><button type="button" class="x" data-drop="${s.id}" aria-label="Remove the shot at ${precise(s.t)}">×</button></div>`).join('')}</div>
+    <div class="chips">${rep.shots.map((s) => `<div class="chip ${s.verdict}${S.sel === s.id ? ' sel' : ''}"><button type="button" data-shot="${s.id}">${precise(s.t)}</button><button type="button" class="v" data-flip="${s.id}">${{ hit: s.dmg ? `Hit ${s.dmg}` : 'Hit', miss: 'Miss', unsure: 'Not sure' }[s.verdict]}</button><button type="button" class="x" data-drop="${s.id}" aria-label="Remove the shot at ${precise(s.t)}">×</button></div>`).join('')}</div>
     <div class="tune">${rep.from === 'ammo' ? '<span></span>' : `<div><label for="sens">Wrong number of shots? Slide until it matches.</label><input type="range" id="sens" min="0.15" max="0.9" step="0.05" value="${(1.05 - S.threshold).toFixed(2)}"><div class="ends"><span>Fewer shots</span><span>More shots</span></div></div>`}
       <div class="acts"><button type="button" class="quiet" id="add">Add a shot at the clip’s current time</button>${Object.keys(S.edits).length || S.added.length ? '<button type="button" class="quiet" id="undo">Undo my changes</button>' : ''}</div></div>
   </div></div>`;
