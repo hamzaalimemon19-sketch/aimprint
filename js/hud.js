@@ -1,0 +1,221 @@
+// Reads what the game itself writes on screen: the ammo counter and the kill feed. Pure functions.
+import { strokes, digit } from './numbers.js';
+
+export const HUD_H = 300;               // the strip along the bottom of the screen that is searched, in pixels
+export const HUD_PX = 1000;             // its pixels per screen height
+export const HUD_LOW = 0.3;             // share of the screen height it covers, from the bottom
+export const AMMO_W = 180, AMMO_H = 72; // the small patch around the counter once it is found
+
+const alike = (a, b) => Math.hypot(b.rgb[0] - a.rgb[0], b.rgb[1] - a.rgb[1], b.rgb[2] - a.rgb[2]) < 80;
+const beside = (a, b) => { const gap = b.x - a.x - a.w; return gap > -a.h * 0.25 && gap < a.h * 0.45 && Math.abs(b.y + b.h - a.y - a.h) < a.h * 0.16 && b.h / a.h > 0.8 && b.h / a.h < 1.25 && alike(a, b); };
+
+/** Every whole number in a piece of the screen: [{ x, y, w, h, v, s }] in pixels. Looser than damage numbers. */
+export function hudNumbers(rgba, W, H) {
+  const parts = strokes(rgba, W, H).map((p) => { const [d, s] = digit(p.g); return { ...p, d, s }; }).filter((p) => p.d < 10 && p.s > 0.4).sort((a, b) => a.x - b.x);
+  const used = new Set(), out = [];
+  for (const p of parts) {
+    if (used.has(p)) continue;
+    const row = [p];
+    used.add(p);
+    for (;;) { const q = parts.find((c) => !used.has(c) && c.x > row.at(-1).x && beside(row.at(-1), c)); if (!q) break; used.add(q); row.push(q); }
+    if (row.length > 3 || (row.length > 1 && row[0].d === 0)) continue;
+    const last = row.at(-1), y = Math.min(...row.map((q) => q.y));
+    out.push({ x: p.x, y, w: last.x + last.w - p.x, h: Math.max(...row.map((q) => q.y + q.h)) - y, v: +row.map((q) => q.d).join(''), n: row.length, s: row.reduce((m, q) => Math.min(m, q.s), 1) });
+  }
+  return out;
+}
+
+/**
+ * Places that might be the ammo counter, best guess first: numbers that stay put on screen and change.
+ * looks: [{ t, nums: [{ x, y, w, h, v, s }] }], placed in any one unit.
+ */
+export function findCounters(looks, most = 4) {
+  const spots = [];
+  for (const [i, look] of looks.entries()) for (const n of look.nums) {
+    const base = n.y + n.h;
+    let k = spots.find((q) => Math.abs(q.base - base) < n.h * 0.2 && Math.abs(q.h - n.h) < n.h * 0.2 && !q.at.some((a) => a.i === i)
+      && Math.min(Math.abs(q.left - n.x), Math.abs(q.right - n.x - n.w), Math.abs((q.left + q.right) / 2 - n.x - n.w / 2)) < n.h * 0.3);
+    if (!k) spots.push(k = { base, h: n.h, left: n.x, right: n.x + n.w, x0: n.x, x1: n.x + n.w, at: [] });
+    k.at.push({ i, t: look.t, v: n.v, s: n.s });
+    k.x0 = Math.min(k.x0, n.x); k.x1 = Math.max(k.x1, n.x + n.w);
+  }
+  const out = [];
+  for (const k of spots) {
+    if (k.at.length < Math.max(2, looks.length * 0.2) || k.h < 0.015) continue;
+    let down = 0, up = 0;
+    for (let i = 1; i < k.at.length; i++) { const d = k.at[i].v - k.at[i - 1].v; if (d < 0) down++; else if (d > 0) up++; }
+    if (!down) continue;
+    out.push({ ...k, score: down - up * 0.8 + (k.at.length / looks.length) * 2 + Math.min(1, k.h * 25) });
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, most).map((k) => {
+    const h = k.h, w = Math.max(k.x1 - k.x0, h * 1.9) + h * 1.6, bw = Math.max(w, (h * 1.6 * AMMO_W) / AMMO_H), bh = (bw * AMMO_H) / AMMO_W;
+    return { x: (k.x0 + k.x1) / 2 - bw / 2, y: k.base - h / 2 - bh / 2, w: bw, h: bh, size: h / bh };
+  });
+}
+
+/** A countdown loses one every second whatever the player does. */
+function isClock(list) {
+  const all = list.filter((r) => r.v !== null).map((r) => r.v + r.t), long = list.at(-1).t - list[0].t;
+  if (long < 4 || new Set(list.map((r) => r.v)).size < 4) return false;
+  let top = 0;
+  for (const c of new Set(all.map((v) => Math.round(v * 4) / 4))) top = Math.max(top, all.filter((v) => Math.abs(v - c) < 0.6).length);
+  return top > all.length * 0.45;
+}
+
+/**
+ * Of several followed numbers, the one that drops when the gun fires. Clocks and cooldowns tick on
+ * their own, so they are turned away. reads: one list per place. Returns followCount()'s answer or null.
+ */
+export function chooseCounter(reads, onsets, sound) {
+  let best = null;
+  for (const [which, list] of reads.entries()) {
+    const got = followCount(list), all = got.shots.length;
+    if (!all || got.sure < 0.72 || got.seen < 0.12) continue;
+    if (isClock(list)) continue;
+    const gaps = got.shots.slice(1).map((s, i) => s.t - got.shots[i].t);
+    const heard = (s) => onsets.some((o) => o.p > 0.12 && s.t - o.t > -0.09 && s.t - o.t < 0.2);
+    const shots = sound === 'ok' ? got.shots.filter(heard) : got.shots;
+    if (shots.length < 2 || shots.length < all * 0.72) continue;
+    // With no sound to check against, only a clearly read counter with quick runs of shots will do.
+    if (sound !== 'ok' && (got.seen < 0.6 || got.sure < 0.9 || gaps.filter((g) => g < 0.7).length < gaps.length * 0.3)) continue;
+    const score = shots.length * got.sure * (shots.length / all);
+    if (!best || score > best.score) best = { ...got, shots, which, score, matched: shots.length / all };
+  }
+  return best;
+}
+
+/** The counter's number inside its small patch, or null. `size` is the height its digits should have, 0 to 1. */
+export function readCounter(rgba, size, W = AMMO_W, H = AMMO_H) {
+  let best = null, top = 0;
+  for (const n of hudNumbers(rgba, W, H)) {
+    const r = size ? n.h / H / size : 1; // a counter marked by hand has no known size
+    if (r < 0.75 || r > 1.3) continue;
+    const s = n.s * (1 - Math.abs(r - 1)) * (1 - Math.abs((n.y + n.h / 2) / H - 0.5));
+    if (s > top) { top = s; best = n; }
+  }
+  return best ? { v: best.v, s: best.s } : null;
+}
+
+/** One digit of a longer number went unread: 3 where the screen says 30. */
+const part = (v, whole) => String(whole).length > String(v).length && (String(whole).startsWith(String(v)) || String(whole).endsWith(String(v)));
+
+/**
+ * Follows the count through the clip. Single frames get misread, so the whole history is weighed at once:
+ * staying put is free, one shot is cheap, and a jump (reload, new gun) must be backed by several frames.
+ * reads: [{ t, v: number|null, s }] -> { shots: [{ t, n, left }], counts: [number|null], sure: 0..1 }
+ */
+export function followCount(reads) {
+  const values = [...new Set(reads.filter((r) => r.v !== null).flatMap((r) => [r.v, r.v - 1, r.v + 1]))].filter((v) => v >= 0).sort((a, b) => a - b);
+  const none = { shots: [], counts: reads.map(() => null), sure: 0, seen: 0 };
+  if (!values.length) return none;
+  const N = values.length, at = new Map(values.map((v, i) => [v, i]));
+  const STEP = [0, 0.55, 1.1, 1.7, 2.3], JUMP = 3.4;
+  let cost = new Float64Array(N);
+  const back = [];
+  for (const [i, r] of reads.entries()) {
+    const next = new Float64Array(N), from = new Int16Array(N);
+    let low = 0;
+    for (let k = 1; k < N; k++) if (cost[k] < cost[low]) low = k;
+    for (let k = 0; k < N; k++) {
+      let c = cost[k], w = k;
+      if (i) {
+        for (let d = 1; d <= 4; d++) { const q = at.get(values[k] + d); if (q !== undefined && cost[q] + STEP[d] < c) { c = cost[q] + STEP[d]; w = q; } }
+        if (cost[low] + JUMP < c) { c = cost[low] + JUMP; w = low; }
+      }
+      next[k] = c + (r.v === null ? 0.15 : r.v === values[k] ? 0 : part(r.v, values[k]) ? 0.3 : String(r.v).length === String(values[k]).length ? 0.55 + 0.45 * r.s : 0.6 + 0.3 * r.s);
+      from[k] = w;
+    }
+    cost = next;
+    back.push(from);
+  }
+  let k = 0;
+  for (let j = 1; j < N; j++) if (cost[j] < cost[k]) k = j;
+  const counts = new Array(reads.length);
+  for (let i = reads.length - 1; i >= 0; i--) { counts[i] = values[k]; k = back[i][k]; }
+  const shots = [];
+  let right = 0, read = 0;
+  for (let i = 0; i < reads.length; i++) {
+    if (reads[i].v !== null) { read++; if (reads[i].v === counts[i]) right++; }
+    const d = i ? counts[i - 1] - counts[i] : 0;
+    if (d > 0 && d <= 4) for (let n = 0; n < d; n++) shots.push({ t: reads[i - 1].t + ((reads[i].t - reads[i - 1].t) * (n + 1)) / d, left: counts[i - 1] - n - 1 });
+  }
+  return { shots, counts, sure: read ? right / read : 0, seen: read / reads.length };
+}
+
+/* ---------- kill feed ---------- */
+export const FEED = { x: 0.75, y: 0.035, w: 0.75, h: 0.3 }; // distance from the right edge, then top, width, height, in screen heights
+export const FEED_W = 675, FEED_H = 270;
+const isRed = (r, g, b) => r > 110 && r - g > 60 && r - b > 55;
+
+/** Valorant: a teal plate meets a red one (your side killed theirs), with a yellow edge when it was you. */
+export function plates(rgba, W, H) {
+  const PX = W / FEED.w, L = Math.round(PX * 0.1), Q = Math.round(PX * 0.035), rows = [];
+  const teal = new Uint16Array(W + 1), red = new Uint16Array(W + 1);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4, r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+      teal[x + 1] = teal[x] + (g > 95 && g - r > 22 && g - b > 6 ? 1 : 0);
+      red[x + 1] = red[x] + (r > 135 && r - g > 70 && r - b > 60 ? 1 : 0);
+    }
+    let top = 0, at = -1;
+    for (let x = L; x < W - Q; x++) { const a = (teal[x] - teal[x - L]) / L, c = (red[x + Q] - red[x]) / Q; if (a > 0.5 && c > 0.6 && a + c > top) { top = a + c; at = x; } }
+    const p = rows.at(-1);
+    if (at < 0) continue;
+    if (p && y - p.y1 <= 3 && Math.abs(p.x - at) < PX * 0.02) { p.y1 = y; p.n++; p.x += (at - p.x) * 0.1; } else rows.push({ y0: y, y1: y, x: at, n: 1 });
+  }
+  const yellow = (y, x) => {
+    if (y < 0 || y >= H) return -99;
+    let s = 0, n = 0;
+    for (let k = Math.max(0, Math.round(x - PX * 0.24)); k < x - PX * 0.03; k++) { const i = (y * W + k) * 4; s += Math.min(rgba[i], rgba[i + 1]) - rgba[i + 2]; n++; }
+    return s / n;
+  };
+  return rows.filter((r) => r.n > PX * 0.015 && r.y1 - r.y0 < PX * 0.05).map((r) => {
+    const edge = (y) => Math.max(...[-3, -2, -1, 0, 1, 2, 3].map((d) => yellow(y + d, r.x)));
+    const mid = yellow(Math.round((r.y0 + r.y1) / 2), r.x);
+    return { x: r.x / PX, y: r.y0 / PX, top: edge(r.y0) - mid, low: edge(r.y1) - mid };
+  });
+}
+
+/** Rows of the kill feed that are framed as the player's own: [{ x, y }], top to bottom. */
+export function ownRows(rgba, colour, W = FEED_W, H = FEED_H) {
+  if (colour === 'yellow') return plates(rgba, W, H).filter((r) => r.top > 14 && r.low > 14);
+  const is = isRed, lines = [], PX = W / FEED.w;
+  for (let y = 0; y < H; y++) {
+    let run = 0, start = 0, gap = 0, best = 0, bx = 0;
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      if (is(rgba[i], rgba[i + 1], rgba[i + 2])) { if (!run) start = x; run++; gap = 0; if (x - start + 1 > best && run > (x - start + 1) * 0.8) { best = x - start + 1; bx = start; } } else if (run && ++gap > 4) { run = 0; gap = 0; }
+    }
+    if (best > PX * 0.1) lines.push({ y, x: bx, w: best });
+  }
+  // A thick coloured patch is scenery. A frame is a thin line above and a thin line below.
+  const thin = [];
+  for (const l of lines) { const p = thin.at(-1); if (p && l.y - p.y1 <= 1 && Math.abs(l.x - p.x) < PX * 0.02) { p.y1 = l.y; if (l.w > p.w) { p.w = l.w; p.x = l.x; } } else thin.push({ y0: l.y, y1: l.y, x: l.x, w: l.w }); }
+  const edge = thin.filter((l) => l.y1 - l.y0 < PX * 0.008), out = [];
+  for (let i = 0; i < edge.length; i++) for (let j = i + 1; j < edge.length; j++) {
+    const a = edge[i], b = edge[j], tall = (b.y0 + b.y1 - a.y0 - a.y1) / 2 / PX;
+    if (tall < 0.022 || tall > 0.055) continue;
+    if (Math.max(a.x + a.w, b.x + b.w) < W * 0.92 || Math.abs(a.x - b.x) > PX * 0.03 || Math.min(a.w, b.w) < Math.max(a.w, b.w) * 0.7) continue;
+    out.push({ x: Math.min(a.x, b.x) / PX, y: (a.y0 + b.y1) / 2 / PX });
+    i = j; break;
+  }
+  return out;
+}
+
+/** Moments when a new row of the player's own joins the feed. looks: [{ t, rows }] */
+export function newKills(looks) {
+  // Rows slide up and flicker, but each keeps its own left edge, set by the names in it.
+  const known = [], out = [];
+  for (const l of looks) {
+    const used = new Set();
+    for (const r of l.rows) {
+      const k = known.find((q) => !used.has(q) && Math.abs(q.x - r.x) < 0.014 && l.t - q.last < 3 && r.y < q.y + 0.012);
+      // A row that flickers can lose its left half for a moment. It is still the row that was there.
+      if (!k && known.some((q) => Math.abs(q.y - r.y) < 0.012 && l.t - q.last < 0.6 && r.x > q.x)) continue;
+      if (!k) { const q = { x: r.x, y: r.y, t: l.t, last: l.t, n: 1 }; known.push(q); used.add(q); continue; }
+      used.add(k); k.n++; k.last = l.t; k.y = Math.min(k.y, r.y);
+      if (k.n === 3 && k.last - k.t < 1.5) out.push({ t: k.t });
+    }
+  }
+  return out.sort((a, b) => a.t - b.t);
+}

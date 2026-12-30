@@ -4,6 +4,7 @@ import { findOnsets, rateOnsets, pickShots } from '../js/audio.js';
 import { aimMotion, hitmarker, digitMask, maskChange, MARK, MOTION_W, MOTION_H } from '../js/vision.js';
 import { solve } from '../js/track.js';
 import { report } from '../js/score.js';
+import { followCount, chooseCounter, newKills } from '../js/hud.js';
 import { GAMES, gameById, ruleFor } from '../js/games.js';
 
 let seed = 5;
@@ -102,7 +103,7 @@ test('the demo clip is read within five points of its true accuracy', async () =
   const load = async (f) => JSON.parse(await readFile(new URL(f, import.meta.url)));
   const truth = (await load('./demo-truth.json')).shots, rep = report(await load('./demo-raw.json'), { game: { marker: true } });
   assert.equal(rep.shots.length, truth.length);
-  assert.ok(Math.abs(rep.accuracy - (100 * truth.filter((s) => s.hit).length) / truth.length) <= 5);
+  assert.ok(Math.abs(rep.accuracy - (100 * truth.filter((s) => s.hit).length) / truth.length) <= 3);
 });
 
 const quick = (n, make) => ({ frames: Array.from({ length: n }, (_, i) => ({ t: i / 30, dx: 0, dy: 0, ok: true, flash: 0, x: 0, target: null, ...make(i / 30) })), sound: 'ok', clarity: 1, detector: true, usedAmmo: false, start: 0, end: n / 30 });
@@ -146,4 +147,56 @@ test('the enemy box is steadier than what the detector reports', () => {
   const raw = frames.filter((f) => f.dets.length).map((f) => f.dets[0].x);
   assert.ok(shake(out.map((b) => b.x)) < shake(raw) / 4);
   assert.ok(out.every((b, i) => Math.abs(b.x - path(i)) < 0.012), 'does not lag behind');
+});
+
+/* ---------- ammo counter and kill feed ---------- */
+const follow = (values, fps = 30) => followCount(values.map((v, i) => ({ t: i / fps, v, s: 1 })));
+const held = (...pairs) => pairs.flatMap(([v, n]) => Array(n).fill(v));
+
+test('ammo: every drop is one shot, with the right moment', () => {
+  const r = follow(held([30, 20], [29, 3], [28, 3], [27, 30]));
+  assert.deepEqual(r.shots.map((s) => s.left), [29, 28, 27]);
+  assert.ok(Math.abs(r.shots[0].t - 20 / 30) < 0.02);
+});
+test('ammo: misread frames and unread frames add no shots', () => {
+  const v = held([30, 40]); v[7] = 38; v[8] = 3; v[9] = 3; v[20] = null; v[21] = null; v[30] = 80;
+  assert.equal(follow(v).shots.length, 0);
+});
+test('ammo: a reload is not a shot, and counting goes on after it', () => {
+  const r = follow(held([3, 20], [2, 10], [1, 20], [30, 30], [29, 3], [28, 20]));
+  assert.deepEqual(r.shots.map((s) => s.left), [2, 1, 29, 28]);
+});
+test('ammo: picks the number that drops with the gunshots, not a clock', () => {
+  const frames = 300, gun = [], timer = [];
+  for (let i = 0; i < frames; i++) { const t = i / 30; gun.push({ t, v: 30 - (t > 2) - (t > 2.1) - (t > 2.2) - (t > 5), s: 1 }); timer.push({ t, v: 60 - Math.floor(t), s: 1 }); }
+  const onsets = [2, 2.1, 2.2, 5, 7.02].map((t) => ({ t, p: 0.8 }));
+  const c = chooseCounter([timer, gun], onsets, 'ok');
+  assert.equal(c.which, 1);
+  assert.equal(c.shots.length, 4);
+  assert.equal(chooseCounter([timer], onsets, 'ok'), null);
+});
+test('kill feed: a flickering row counts once, a second row counts again', () => {
+  const looks = [];
+  for (let i = 0; i < 90; i++) { const rows = []; if (i > 10 && i % 7) rows.push({ x: 0.34, y: 0.05 }); if (i > 50) rows.push({ x: 0.28, y: 0.11 }); looks.push({ t: i / 15, rows }); }
+  assert.equal(newKills(looks).length, 2);
+});
+test('score: a kill in the feed makes the last shot before it a hit', () => {
+  const frames = Array.from({ length: 90 }, (_, i) => ({ t: i / 30, dx: 0, dy: 0, ok: true, x: 0, flash: 0 }));
+  const raw = { frames, onsets: [], sound: 'ok', clarity: 1, detector: true, count: { shots: [{ t: 1 }, { t: 1.5 }], sure: 1, matched: 1 }, kills: [{ t: 1.7 }], start: 0, end: 3 };
+  const r = report(raw, { game: { marker: false } });
+  assert.deepEqual(r.shots.map((s) => s.verdict), ['unsure', 'hit']);
+  assert.equal(r.shots[1].by, 'kill');
+});
+test('score: beside the head is a miss, on the head is a hit and a headshot', () => {
+  const at = (x) => ({ x, y: 0.09, w: 0.1, h: 0.22, s: 0.8, head: { x, y: 0, w: 0.03, h: 0.036 } });
+  const run = (x) => report({ frames: Array.from({ length: 90 }, (_, i) => ({ t: i / 30, dx: 0, dy: 0, ok: true, x: 0, flash: 0, target: at(x) })), onsets: [], sound: 'ok', clarity: 1, detector: true, count: { shots: [1, 1.4, 1.8].map((t) => ({ t })), sure: 1, matched: 1 }, kills: [], start: 0, end: 3 }, { game: { marker: false } });
+  assert.equal(run(0).accuracy, 100);
+  assert.equal(run(0).metrics.find((m) => m.id === 'head').big, '100%');
+  assert.equal(run(0.04).accuracy, 0);
+});
+test('score: nobody in sight is a miss only once the finder has seen enemies in this clip', () => {
+  const seen = { x: 0, y: 0, w: 0.1, h: 0.2, s: 0.8 };
+  const clip = (known) => ({ frames: Array.from({ length: 150 }, (_, i) => { const t = i / 30, on = known && t < 2.5; return { t, dx: 0, dy: 0, ok: true, x: 0, flash: 0, target: on ? { ...seen, head: null } : null, dets: on ? [seen] : [] }; }), onsets: [], sound: 'ok', clarity: 1, detector: true, count: { shots: [1, 1.3, 1.6, 1.9, 3.5, 4].map((t) => ({ t })), sure: 1, matched: 1 }, kills: [], start: 0, end: 5 });
+  assert.deepEqual(report(clip(true), { game: { marker: false } }).shots.map((s) => s.verdict), ['hit', 'hit', 'hit', 'hit', 'miss', 'miss']);
+  assert.ok(report(clip(false), { game: { marker: false } }).shots.every((s) => s.verdict === 'unsure'));
 });

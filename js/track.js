@@ -41,12 +41,12 @@ export function solve(frames, { third = false } = {}) {
       k.vx = k.vx * 0.7 + Math.max(-1.2, Math.min(1.2, (X - k.x) / dt)) * 0.3;
       k.vy = k.vy * 0.7 + Math.max(-1.2, Math.min(1.2, (Y - k.y) / dt)) * 0.3;
       Object.assign(k, { x: X, y: Y, sx: b.x, sy: b.y, h: k.h * 0.6 + b.h * 0.4, t: f.t });
-      k.pts.push({ i, t: f.t, x: X, y: Y, sx: b.x, sy: b.y, w: b.w, h: b.h, s: b.s });
+      k.pts.push({ i, t: f.t, x: X, y: Y, sx: b.x, sy: b.y, w: b.w, h: b.h, s: b.s, hd: rel(b) });
     }
     f.dets.forEach((b, d) => {
       if (usedD.has(d) || b.s < START) return;
       if (live.some((k) => k.t === f.t && Math.abs(k.sx - b.x) < b.w * 0.5 && Math.abs(k.sy - b.y) < b.h * 0.5)) return; // same person twice
-      const p = { i, t: f.t, x: b.x + cx[i], y: b.y + cy[i], sx: b.x, sy: b.y, w: b.w, h: b.h, s: b.s };
+      const p = { i, t: f.t, x: b.x + cx[i], y: b.y + cy[i], sx: b.x, sy: b.y, w: b.w, h: b.h, s: b.s, hd: rel(b) };
       const k = { x: p.x, y: p.y, sx: b.x, sy: b.y, vx: 0, vy: 0, h: b.h, t: f.t, scene: scene[i], pts: [p] };
       tracks.push(k); live.push(k);
     });
@@ -69,7 +69,7 @@ export function solve(frames, { third = false } = {}) {
     const conf = k.pts.reduce((s, p) => s + p.s, 0) / k.pts.length;
     for (let i = a; i <= z; i++) {
       const b = fit(k.pts, frames[i].t);
-      if (b) seen[i].push({ x: b.x - cx[i], y: b.y - cy[i], w: b.w, h: b.h, s: conf, track: k });
+      if (b) seen[i].push({ x: b.x - cx[i], y: b.y - cy[i], w: b.w, h: b.h, s: conf, head: headAt(k.pts, frames[i].t, b, cx[i], cy[i]), track: k });
     }
   }
 
@@ -85,12 +85,28 @@ export function solve(frames, { third = false } = {}) {
   });
 }
 
+/** The head's place inside its body box, in body heights, so it can be smoothed on its own. */
+const rel = (b) => b.head && { x: (b.head.x - b.x) / b.h, y: (b.head.y - b.y + b.h / 2) / b.h, w: b.head.w / b.h, h: b.head.h / b.h, s: b.head.s };
+
+function headAt(pts, t, b, ox, oy) {
+  const near = pts.filter((p) => p.hd && Math.abs(p.t - t) < 0.4);
+  const seen = near.length >= 2 || (near.length === 1 && near[0].hd.s > 0.5);
+  if (!seen) return null;
+  const at = (k) => { // weighted median: one odd look cannot pull it away
+    const list = near.map((p) => [p.hd[k], p.hd.s * Math.exp(-0.5 * ((p.t - t) / 0.13) ** 2) + 1e-6]).sort((p, q) => p[0] - q[0]);
+    let half = list.reduce((a, q) => a + q[1], 0) / 2;
+    for (const [v, w] of list) if ((half -= w) <= 0) return v;
+    return list.at(-1)[0];
+  };
+  return { x: b.x - ox + at('x') * b.h, y: b.y - oy - b.h / 2 + at('y') * b.h, w: at('w') * b.h, h: at('h') * b.h };
+}
+
 /** Weighted straight-line fit around time t, with outliers turned down. */
 function fit(pts, t) {
   const near = pts.filter((p) => Math.abs(p.t - t) < 0.34);
   if (!near.length) return null;
   const gauss = (d, s) => Math.exp(-0.5 * (d / s) ** 2);
-  let reach = 0.05; // widen until there is something to work with
+  let reach = 0.075; // widen until there is something to work with
   while (reach < 0.2 && near.filter((p) => Math.abs(p.t - t) < reach * 1.6).length < 4) reach += 0.02;
   const line = (key, sd, slope) => {
     const mid = median(near.map((p) => p[key]));

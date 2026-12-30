@@ -5,9 +5,10 @@ import { toMono, findOnsets, rateOnsets, clarity } from './audio.js';
 import { MOTION_W, MOTION_H, MARK, MARK_SIDE } from './vision.js';
 import { solve } from './track.js';
 import { NUM_W, NUM_H, NUM_PX, NUM_UP } from './numbers.js';
+import { HUD_H, HUD_PX, HUD_LOW, AMMO_W, AMMO_H, FEED, FEED_W, FEED_H, findCounters, chooseCounter, newKills } from './hud.js';
 
-const ZOOM = 0.38, WIDE = 0.72; // side of the two looks around the crosshair, in screen heights
-const DET = 320;
+const ZOOM = 0.5, WIDE = 0.95; // side of the two looks around the crosshair, in screen heights
+const DET = 416;
 const STEP = 1 / 30;
 const AHEAD = 7; // the picture on screen runs this many frames late, so its box is already settled
 
@@ -38,8 +39,8 @@ function pool(workers) {
   });
 }
 
-let finderPromise, signalPromise, numberPromise;
-/** Loads the person finder once. Resolves to null only where it truly cannot run. */
+let finderPromise, signalPromise, readerPromise;
+/** Loads the enemy finder once. Resolves to null only where it truly cannot run. */
 export function loadDetector() {
   finderPromise ??= (async () => {
     try {
@@ -48,13 +49,10 @@ export function loadDetector() {
       return pool([first, ...more.filter((r) => r.status === 'fulfilled').map((r) => r.value)]);
     } catch (e) { console.warn('Background worker unavailable, using the page instead:', e.message); }
     try {
-      self.exports = {}; self.module = { exports: self.exports };
-      await addScript('../vendor/vision_bundle.js');
-      const vision = self.module.exports;
-      delete self.exports; delete self.module;
+      await addScript('../vendor/ort.wasm.min.js');
       await addScript('detect-core.js');
-      const find = await self.makePersonFinder(here, vision);
-      return async (d) => { const boxes = find(d.zoom, d.zoomCrop, d.wide, d.wideCrop, d.third); d.zoom.close?.(); d.wide?.close?.(); return { boxes }; };
+      const find = await self.makeEnemyFinder(here, self.ort);
+      return async (d) => { const boxes = await find(d.zoom, d.zoomCrop, d.wide, d.wideCrop, d.third); d.zoom.close?.(); d.wide?.close?.(); return { boxes }; };
     } catch (e) { console.warn('Enemy finder unavailable:', e.message); return null; }
   })();
   return finderPromise;
@@ -65,14 +63,10 @@ function loadSignals() {
   return signalPromise;
 }
 
-function loadNumbers() {
-  numberPromise ??= start('numbers-worker.js', { type: 'module' }).then((w) => { const call = pool([w]); return async (pic) => (await call({ pic })).nums; })
-    .catch(async () => {
-      const { readNumbers } = await import('./numbers.js');
-      const g = Object.assign(document.createElement('canvas'), { width: NUM_W, height: NUM_H }).getContext('2d', { willReadFrequently: true });
-      return async (pic) => { g.drawImage(pic, 0, 0); pic.close?.(); return readNumbers(g.getImageData(0, 0, NUM_W, NUM_H).data); };
-    });
-  return numberPromise;
+function loadReader() {
+  readerPromise ??= start('read-worker.js', { type: 'module' }).then((w) => { const call = pool([w]); return async (m) => (await call(m)).out; })
+    .catch(async () => { const { makeReader } = await import('./read.js'), read = makeReader(); return async (m) => read(m); });
+  return readerPromise;
 }
 
 /* ---------- sound ---------- */
@@ -127,14 +121,14 @@ export function seek(video, t) {
 
 /* ---------- the measuring run ---------- */
 /**
- * opt: { start, end, view: 'first'|'third', numbers: read damage numbers, rect, aim:{x,y}, ammoBox, signal, screen:<canvas> }
+ * opt: { start, end, view: 'first'|'third', numbers: read damage numbers, feed: colour of the player's own kill-feed rows, rect, aim:{x,y}, ammoBox, signal, screen:<canvas> }
  * rect and aim are fractions of the video. onStage(text), onShow({done, box, frame, shotsHeard, onTarget})
  */
 export async function analyze(video, blob, opt, { onStage, onShow }) {
   const { start: from, end: to, signal } = opt;
   const stop = () => { if (signal?.aborted) throw new DOMException('Stopped', 'AbortError'); };
   onStage('Listening for gunshots');
-  const [sound, find, newSignals, numbers] = await Promise.all([readAudio(blob, from, to), loadDetector(), loadSignals(), opt.numbers ? loadNumbers() : null]);
+  const [sound, find, newSignals, readScreen] = await Promise.all([readAudio(blob, from, to), loadDetector(), loadSignals(), loadReader()]);
   stop();
   const read = newSignals();
 
@@ -159,6 +153,19 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
   };
   const square = (name, size, side) => cut(name, size, size, ax - (side * H) / 2, ay - (side * H) / 2, side * H, side * H);
 
+  // Look at the bottom of the screen at a few moments, mostly around shots, to find the ammo counter.
+  onStage('Finding your ammo counter');
+  const places = [];
+  if (opt.ammoBox) places.push({ x: opt.ammoBox.x * VW, y: opt.ammoBox.y * VH, w: opt.ammoBox.w * VW, h: opt.ammoBox.h * VH, size: null });
+  {
+    const strip = Math.round((R.w / H) * HUD_PX), looks = [];
+    for (const t of lookTimes(likely, from, to)) {
+      await seek(video, t); stop();
+      looks.push({ t, nums: (await readScreen({ kind: 'strip', w: strip, pic: cut('strip', strip, HUD_H, R.x, R.y + H * (1 - HUD_LOW), R.w, H * HUD_LOW) })) ?? [] });
+    }
+    for (const p of findCounters(looks, small ? 2 : 3)) places.push({ x: R.x + p.x * H, y: R.y + (1 - HUD_LOW + p.y) * H, w: p.w * H, h: p.h * H, size: p.size });
+  }
+
   const showW = Math.min(960, VW), showH = Math.round((showW * VH) / VW);
   opt.screen.width = showW; opt.screen.height = showH;
   const screen = opt.screen.getContext('2d', { alpha: false });
@@ -177,10 +184,13 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
       ammo: opt.ammoBox ? cut('ammo', 64, 32, opt.ammoBox.x * VW, opt.ammoBox.y * VH, opt.ammoBox.w * VW, opt.ammoBox.h * VH) : undefined,
     }).then((m) => Object.assign(f, m))];
     // Damage numbers only matter around a shot: just before it, to know what was already on screen, and a while after.
-    if (numbers && (!likely.length || likely.some((s) => t - s > -0.25 && t - s < 1.1))) {
+    if (opt.numbers && (!likely.length || likely.some((s) => t - s > -0.25 && t - s < 1.1))) {
       const w = (NUM_W / NUM_PX) * H, h = (NUM_H / NUM_PX) * H;
-      jobs.push(numbers(cut('nums', NUM_W, NUM_H, ax - w / 2, ay - h * NUM_UP, w, h)).then((r) => { f.nums = r; }));
+      jobs.push(readScreen({ kind: 'numbers', pic: cut('nums', NUM_W, NUM_H, ax - w / 2, ay - h * NUM_UP, w, h) }).then((r) => { f.nums = r ?? []; }));
     }
+    f.ammoReads = places.map(() => null);
+    places.forEach((p, i) => jobs.push(readScreen({ kind: 'ammo', size: p.size, pic: cut('count', AMMO_W, AMMO_H, p.x, p.y, p.w, p.h) }).then((r) => { f.ammoReads[i] = r; })));
+    if (opt.feed && frames.length % 2) jobs.push(readScreen({ kind: 'feed', colour: opt.feed, pic: cut('feed', FEED_W, FEED_H, R.x + R.w - FEED.x * H, R.y + FEED.y * H, FEED.w * H, FEED.h * H) }).then((r) => { f.feed = r ?? []; }));
     const busy = likely.some((s) => t - s > -0.35 && t - s < 0.3);
     if (find && (busy || t - lastSeen < 0.3 || t - lastLook > 0.08)) {
       lastLook = t; f.looked = true;
@@ -262,8 +272,8 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
         const b = boxes[i];
         fade = Math.max(0, Math.min(1, fade + (b ? dt * 9 : -dt * 6)));
         if (b) {
-          const e = !box || box.id !== b.id ? 1 : 1 - Math.exp(-dt * 26);
-          box = { id: b.id, x: mix(box?.x, b.x, e), y: mix(box?.y, b.y, e), w: mix(box?.w, b.w, e), h: mix(box?.h, b.h, e) };
+          const e = !box || box.id !== b.id ? 1 : 1 - Math.exp(-dt * 20), slide = (p, q) => ({ x: mix(p?.x, q.x, e), y: mix(p?.y, q.y, e), w: mix(p?.w, q.w, e), h: mix(p?.h, q.h, e) });
+          box = { id: b.id, ...slide(box, b), head: b.head ? slide(box?.head, b.head) : null };
         } else if (!fade) box = null;
         onShow({ done: (f.t - from) / (to - from), t: f.t, box, fade, shots: likely.filter((s) => s <= f.t).length, pulse: likely.reduce((m, s) => (f.t >= s && f.t - s < 0.12 ? Math.max(m, 1 - (f.t - s) / 0.12) : m), 0), onTarget: faced > 5 ? on / faced : null });
         if (ended && !waiting && shown === frames.length - 1) return finish();
@@ -288,8 +298,19 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
   });
 
   const boxes = solve(frames, { third });
-  frames.forEach((f, i) => { f.target = boxes[i]; if (!opt.keep) delete f.dets; delete f.pic; delete f.done; delete f.drawn; });
-  return { frames, onsets: sound.onsets, sound: sound.state, clarity: sound.clarity, usedAmmo: !!opt.ammoBox, detector: !!find, start: from, end: to };
+  const count = chooseCounter(places.map((_, i) => frames.map((f) => ({ t: f.t, v: f.ammoReads[i]?.v ?? null, s: f.ammoReads[i]?.s ?? 0 }))), sound.onsets, sound.state);
+  const kills = newKills(frames.filter((f) => f.feed).map((f) => ({ t: f.t, rows: f.feed })));
+  frames.forEach((f, i) => { f.target = boxes[i]; if (count) { f.left = count.counts[i]; f.read = !!f.ammoReads[count.which]; } if (!opt.keep) { delete f.dets; delete f.ammoReads; delete f.feed; } delete f.pic; delete f.done; delete f.drawn; });
+  return { frames, onsets: sound.onsets, sound: sound.state, clarity: sound.clarity, usedAmmo: !!opt.ammoBox, count: count && { shots: count.shots, sure: count.sure, matched: count.matched }, kills, detector: !!find, start: from, end: to };
+}
+
+/** Moments worth a look for the ammo counter: just before and after bursts, and spread over the clip. */
+function lookTimes(likely, from, to) {
+  const want = [], len = to - from, most = small ? 9 : 14;
+  for (let i = 0; i < 5; i++) want.push(from + (len * (i + 0.5)) / 5);
+  const step = Math.max(1, Math.ceil(likely.length / (most - 5)));
+  for (let i = 0; i < likely.length; i += step) want.push(likely[i] + 0.12);
+  return want.filter((t) => t >= from && t < to - 0.05).sort((a, b) => a - b).filter((t, i, a) => !i || t - a[i - 1] > 0.08).slice(0, most + 2);
 }
 
 const mix = (a, b, e) => (a === undefined ? b : a + (b - a) * e);

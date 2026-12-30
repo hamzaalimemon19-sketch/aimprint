@@ -9,10 +9,11 @@ Clips are never uploaded. Everything runs in the visitor's browser, so hosting i
 | Step | File |
 | --- | --- |
 | Finds gunshots in the sound | `js/audio.js` |
-| Reads hitmarkers, aim movement and the ammo counter | `js/vision.js` |
+| Finds the ammo counter, follows it down shot by shot, and reads your own kills in the CS2 and Valorant kill feeds | `js/hud.js` |
+| Reads hitmarkers and aim movement | `js/vision.js` |
 | Plays the clip and shares the work out to background workers | `js/analyze.js`, `js/signals.js` |
-| Spots enemies with MediaPipe | `js/detect-core.js`, `js/detect-worker.js` |
-| Reads damage numbers | `js/numbers.js`, `js/digits.js` |
+| Finds enemies and their heads | `js/detect-core.js`, `js/detect-worker.js` |
+| Reads damage numbers | `js/numbers.js`, `js/digits.js`, `js/read.js` |
 | Turns jumpy sightings into one steady box per enemy | `js/track.js` |
 | Works out hits, skill scores and advice | `js/score.js` |
 | Draws the background | `js/rings.js` |
@@ -32,6 +33,6 @@ npm test
 
 ## Credits
 
-Enemy detection uses [MediaPipe Tasks Vision](https://www.npmjs.com/package/@mediapipe/tasks-vision) 0.10.21 and the EfficientDet-Lite0 model, both from Google (the model is stored as text in `models/` so that any web host will serve it) under the Apache 2.0 licence. The demo clip was made for this project with `tools/make-demo.cjs`.
+The enemy finder is a [YOLOX-nano](https://github.com/Megvii-BaseDetection/YOLOX) network (Apache 2.0) trained further for this project on drawn scenes with realistic and blocky characters, plus photos from [COCO](https://cocodataset.org) (see `tools/train-enemy.md`). It is stored as text in `models/` so that any web host will serve it, and runs with [ONNX Runtime Web](https://www.npmjs.com/package/onnxruntime-web) 1.17.3 (MIT). The demo clip was made for this project with `tools/make-demo.cjs`.
 
 Aimprint is not connected to any of the games or companies it names.

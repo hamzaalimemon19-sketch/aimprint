@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aimprint: free aim checker for Fortnite, COD, CS2 and Valorant clips</title>
-<meta name="claude:search" content="Aimprint measures aim accuracy from a gameplay clip. Pick a shooter such as Fortnite, Call of Duty, Counter-Strike 2 or Valorant, drop in a video, and it finds each shot, marks hits and misses, gives an accuracy percentage and says what to practise, like tracking or spray control. Half white, half black look with target rings and red accents. Also known as an aim analyzer, FPS clip analyzer or aim coach.">
+<meta name="claude:search" content="Aimprint measures aim accuracy from a gameplay clip. Pick a shooter such as Fortnite, Call of Duty, Counter-Strike 2 or Valorant and drop in a video. Six boxes open to show enemy detection, ammo and kill reading, crosshair movement, gun sounds, shot matching, and a dashboard with accuracy, headshot aim, reaction time, tracking and consistency. Half white, half black look with calm ripples. Also known as an aim analyzer, FPS clip analyzer or aim coach.">
 <meta name="description" content="Free aim checker for shooters. Drop in a clip from Fortnite, Call of Duty, Counter-Strike 2, Valorant and more to get your accuracy percentage and what to improve.">
 <meta name="theme-color" content="#ffffff">
 <meta name="google-site-verification" content="A931Ar5EYTziVSI7oJF-vlgPS50-0jX_mMoxP2Utw-Y">
@@ -28,39 +28,32 @@
   <a class="logo" href="#top" aria-label="Aimprint, back to top">
     <svg viewBox="0 0 40 40" aria-hidden="true"><use href="#print"/></svg><span>Aimprint</span>
   </a>
-  <nav aria-label="Main">
-    <a href="#check">Check a clip</a><a href="#how">How it works</a><a href="#games">All games</a><a href="#tips">Clip tips</a>
-  </nav>
 </header>
 
 <main id="top">
   <section class="hero" id="check">
     <div class="intro">
       <h1>See how good your aim really is</h1>
-      <p>Drop in a clip from any shooter. Aimprint finds every shot, counts your hits and tells you what to work on.</p>
+      <p>Pick your game and drop in a clip. Then press the boxes below to see your stats and how each one is tracked.</p>
     </div>
 
     <div class="pick" id="pick">
-      <div class="pickhead">
-        <h2><i>1</i>Pick your game</h2>
-        <button type="button" class="more" id="more" aria-expanded="false" aria-controls="menu">More games</button>
-      </div>
       <div class="tiles" id="tiles"></div>
+      <button type="button" class="more" id="more" aria-expanded="false" aria-controls="menu">More games</button>
       <div class="menu" id="menu" hidden>
         <input type="search" id="search" placeholder="Search all games" aria-label="Search all games" autocomplete="off">
         <div class="games" id="gameList" role="radiogroup" aria-label="All games"></div>
       </div>
     </div>
 
-    <div class="tool">
+    <div class="tool" id="tool">
       <div class="stage" id="stage">
-        <h2><i>2</i>Add your clip</h2>
         <label class="drop" id="drop" for="file">
           <input type="file" id="file" accept="video/*,.mp4,.mov,.webm,.mkv" aria-describedby="dropnote">
           <svg class="sight" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 88V14M20 44l30-30 30 30"/></svg>
           <strong>Drop your clip here</strong>
           <span class="btn">Choose a video</span>
-          <small id="dropnote">MP4, MOV or WebM. Best with game sound on and no music.</small>
+          <small id="dropnote">MP4, MOV or WebM, best with game sound on. Your clip never leaves your device.</small>
         </label>
         <div class="viewer" id="viewer" hidden>
           <video id="video" playsinline preload="auto"></video>
@@ -73,12 +66,6 @@
       </div>
 
       <div class="panel">
-        <h2><i>3</i>Get your score</h2>
-        <ul class="gets" id="gets">
-          <li><b>Accuracy</b>Hits out of shots, as a percentage</li>
-          <li><b>Shot map</b>Where your crosshair was on the enemy</li>
-          <li><b>What to fix</b>Tracking, flicks, spray control and more, each with a drill</li>
-        </ul>
         <div id="setup" hidden>
           <div class="trim">
             <label for="from">Start at <b id="fromOut">0:00</b></label>
@@ -86,53 +73,75 @@
             <label for="len">Check this much</label>
             <select id="len"><option value="15">15 seconds</option><option value="30" selected>30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option></select>
           </div>
-          <button type="button" class="quiet wide" id="ammoBtn">Music in the clip? Mark your ammo number</button>
+          <button type="button" class="quiet wide" id="ammoBtn">Shots counted wrong? Mark your ammo number</button>
           <button type="button" class="quiet wide" id="aimBtn">Crosshair not in the middle? Show me where</button>
+          <p class="rule" id="rule"></p>
+          <button type="button" class="go" id="go" disabled>Measure my aim</button>
         </div>
-        <p class="rule" id="rule"></p>
-        <button type="button" class="go" id="go" disabled>Measure my aim</button>
         <button type="button" class="quiet wide" id="demo">No clip yet? Try the demo clip</button>
         <p class="err" id="err" role="alert" hidden></p>
       </div>
     </div>
-    <p class="private">Your clip never leaves your device. All the work happens in this browser tab.</p>
   </section>
 
-  <section class="results" id="results" hidden aria-label="Your results"></section>
-
-  <section class="past" id="past" hidden><h2>Your last clips</h2><div id="pastList"></div><button type="button" class="quiet" id="clearPast">Clear this list</button></section>
-
-  <section class="band ink" id="how">
-    <h2>How it works</h2>
-    <ol class="steps">
-      <li><svg viewBox="0 0 120 70" aria-hidden="true"><path class="l" d="M4 35h14l4-9 5 18 5-9h9"/><path class="a" d="M41 35l3-31 5 62 4-50 4 38 4-25 3 6"/><path class="l" d="M64 35h8"/><path class="a" d="M72 35l3-31 5 62 4-50 4 38 4-25 3 6"/><path class="l" d="M95 35h21"/></svg><h3>It listens for your gun</h3><p>Your own shots are the loudest, sharpest sounds in the clip, and they all sound alike. Each one gets a time stamp.</p></li>
-      <li><svg viewBox="0 0 120 70" aria-hidden="true"><path class="l" d="M46 21l9 9M74 21l-9 9M46 49l9-9M74 49l-9-9" style="stroke-width:5"/><path class="a" d="M60 25v6M60 39v6M50 35h6M64 35h6"/></svg><h3>It checks each shot</h3><p>It goes by the game’s own rules. A damage number or an X hitmarker after a shot is a hit. In games without them, it finds the enemy and checks that your crosshair was on them. If it can’t tell, it says so instead of calling it a miss.</p></li>
-      <li><svg viewBox="0 0 120 70" aria-hidden="true"><path class="l" d="M8 52C28 60 30 18 52 22s18 34 34 26 12-22 26-28"/><circle class="f" cx="52" cy="22" r="5"/><circle class="f" cx="86" cy="48" r="5"/><circle class="f" cx="112" cy="20" r="5"/></svg><h3>It follows your aim</h3><p>It measures how your view moves and how well it stays on enemies, then scores tracking, flicks, spray control and more.</p></li>
-    </ol>
-    <div class="honest"><h3>How exact is it?</h3><p>It reads the video the way a careful friend would, so it can be wrong on blurry clips, loud music or crowded fights. Every result shows how sure it is, and you can fix any shot it got wrong. Your percentage updates straight away. The 0 to 100 skill scores are Aimprint’s own scale, not an official rank.</p></div>
-  </section>
-
-  <section class="band" id="games">
-    <h2>Games you can check</h2>
-    <p class="lead">Pick yours and the clip checker is set up for it.</p>
-    <div class="shelf" id="shelf"></div>
-  </section>
-
-  <section class="band ink" id="tips">
-    <h2>Get a good reading</h2>
-    <dl class="faq">
-      <div><dt>What clip works best?</dt><dd>15 to 60 seconds of you shooting, at 720p or higher, with game sound. Record straight from the game rather than filming the screen.</dd></div>
-      <div><dt>Does it work on a phone?</dt><dd>Yes. Phones take longer, so keep clips short and leave the tab open until it finishes.</dd></div>
-      <div><dt>My clip has music. Now what?</dt><dd>Mark your ammo number before you start. Aimprint then counts a shot each time that number changes.</dd></div>
-      <div><dt>Why does a shot say “Not sure”?</dt><dd>No damage number or hitmarker showed and no enemy could be seen, so Aimprint won’t guess. Tap it to mark it as a hit or a miss and your percentage updates.</dd></div>
-      <div><dt>Why is a skill blank?</dt><dd>The clip didn’t show enough of it. Flicks, for example, need at least three quick snaps before a score means anything.</dd></div>
-    </dl>
+  <section class="results" id="results" aria-label="Your stats">
+    <p class="ready" id="ready" role="status" tabindex="-1">Press a box to see what it tracks</p>
+    <div class="boxes">
+      <article class="box" id="box-yolo">
+        <h2><button type="button" aria-expanded="false" aria-controls="in-yolo"><span>YOLO<small>Enemy detection and head location</small></span></button></h2>
+        <div class="in" id="in-yolo" hidden>
+          <div class="data" id="data-yolo"><p class="empty">Add a clip to see your numbers here.</p></div>
+          <h3>How it’s tracked</h3>
+          <p>A YOLO detector looks at the clip many times a second and draws a box around each enemy’s body and head. It was trained on both realistic and blocky characters, so it can handle Roblox-style games too. Every sighting is joined to the ones before and after it, which keeps the box steady while you and the enemy move.</p>
+        </div>
+      </article>
+      <article class="box" id="box-ocr">
+        <h2><button type="button" aria-expanded="false" aria-controls="in-ocr"><span>OCR<small>Ammo count and kill feed</small></span></button></h2>
+        <div class="in" id="in-ocr" hidden>
+          <div class="data" id="data-ocr"><p class="empty">Add a clip to see your numbers here.</p></div>
+          <h3>How it’s tracked</h3>
+          <p>It finds the ammo number on your screen and reads it on every frame. Each time it drops by one, that is one shot. When it jumps back up, you reloaded. It also reads damage numbers, and your own kills in the CS2 and Valorant kill feeds.</p>
+        </div>
+      </article>
+      <article class="box" id="box-move">
+        <h2><button type="button" aria-expanded="false" aria-controls="in-move"><span>Motion tracking<small>Crosshair and movement</small></span></button></h2>
+        <div class="in" id="in-move" hidden>
+          <div class="data" id="data-move"><p class="empty">Add a clip to see your numbers here.</p></div>
+          <h3>How it’s tracked</h3>
+          <p>It compares each frame with the one before to measure how your view turned. Together with the enemy’s position, that gives the distance from your crosshair to their head all the way through the fight.</p>
+        </div>
+      </article>
+      <article class="box" id="box-audio">
+        <h2><button type="button" aria-expanded="false" aria-controls="in-audio"><span>Audio<small>Shots in your game sound</small></span></button></h2>
+        <div class="in" id="in-audio" hidden>
+          <div class="data" id="data-audio"><p class="empty">Add a clip to see your numbers here.</p></div>
+          <h3>How it’s tracked</h3>
+          <p>It listens for the sharp bang of your gun and measures how loud and sudden each one is. The bangs give every shot its exact moment, and take over the counting when there is no ammo number to read.</p>
+        </div>
+      </article>
+      <article class="box" id="box-match">
+        <h2><button type="button" aria-expanded="false" aria-controls="in-match"><span>Shot-event matching<small>Shots, targets, aim position and hit evidence</small></span></button></h2>
+        <div class="in" id="in-match" hidden>
+          <div class="data" id="data-match"><p class="empty">Add a clip to see your numbers here.</p></div>
+          <h3>How it’s tracked</h3>
+          <p>Each shot is paired with what was on screen as you fired. A damage number, a hitmarker or a kill proves a hit. With no proof on screen, it’s a hit if your crosshair was on the enemy’s body or head, and a miss if it wasn’t. If it can’t tell, it says “Not sure” and leaves the shot out.</p>
+        </div>
+      </article>
+      <article class="box" id="box-dash">
+        <h2><button type="button" aria-expanded="false" aria-controls="in-dash"><span>Player accuracy dashboard<small>Accuracy, headshot aim, reaction time, tracking and consistency</small></span></button></h2>
+        <div class="in" id="in-dash" hidden>
+          <div class="data" id="data-dash"><p class="empty">Add a clip to see your numbers here.</p></div>
+          <h3>How it’s tracked</h3>
+          <p>Accuracy is hits divided by the shots that could be judged. Headshot aim is how often your crosshair was on the head as you fired. Reaction time runs from an enemy coming into view to your first shot. Tracking is how much of the fight your crosshair stayed on them, and consistency is how little your aim varies from shot to shot. Games don’t put their hit data in a video, so this is a careful reading and not the game’s own number. In Valorant and CS2, bullets also spread away from the crosshair, so shots judged by aim are an estimate.</p>
+        </div>
+      </article>
+    </div>
   </section>
 </main>
 
 <footer>
-  <p>Aimprint is a free fan-made tool. It isn’t connected to any of the games or companies named here, and their names belong to them.</p>
-  <p>Enemy detection uses Google’s MediaPipe, under the Apache 2.0 licence.</p>
+  <p>Aimprint is a free fan-made tool. It isn’t connected to any of the games or companies named here.</p>
+  <p>Enemy detection is built on YOLOX (Apache 2.0) and runs with ONNX Runtime Web (MIT).</p>
 </footer>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="print" viewBox="0 0 40 40"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M20 3a17 17 0 0 1 17 17M36 26a17 17 0 0 1-11 10M20 37A17 17 0 0 1 4 14M7.500 9A17 17 0 0 1 14 4"/><path d="M30.500 20.500a10.500 10.500 0 1 1-6-10M28 13.500l.4.5M29 26l-.6 1"/><path d="M20 15.500a4.600 4.600 0 1 1-4.500 5.500"/></g></symbol></svg>

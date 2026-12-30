@@ -1,6 +1,7 @@
 // marker: the game normally shows a hitmarker, so hits can be read straight off the screen.
 // Otherwise a shot counts when the crosshair was on an enemy as it was fired.
 // numbers: the game can show damage numbers, so a number popping up after a shot is a hit.
+// feed: the colour the game frames your own kills with in the kill feed.
 // view: 'third' ignores the player's own character.
 export const GAMES = [
   ['fortnite', 'Fortnite', 'Most played', 1, 'third'],
@@ -33,7 +34,7 @@ export const GAMES = [
   ['counter-blox', 'Counter Blox', 'Roblox', 0, 'first'],
   ['aim-trainer', 'Aim trainer', 'Other', 0, 'first'],
   ['other', 'Any other shooter', 'Other', 1, 'first'],
-].map(([id, name, group, marker, view]) => ({ id, name, group, marker: !!marker, numbers: !!marker || id === 'tf2', view }));
+].map(([id, name, group, marker, view]) => ({ id, name, group, marker: !!marker, numbers: !!marker || id === 'tf2', view, feed: { cs2: 'red', valorant: 'yellow' }[id] ?? null }));
 
 export const gameById = (id) => GAMES.find((g) => g.id === id) ?? GAMES[0];
 
