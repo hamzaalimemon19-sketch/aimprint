@@ -5,7 +5,9 @@ import { toMono, findOnsets, rateOnsets, clarity } from './audio.js';
 import { MOTION_W, MOTION_H, MARK, MARK_SIDE } from './vision.js';
 import { solve } from './track.js';
 import { NUM_W, NUM_H, NUM_PX, NUM_UP } from './numbers.js';
-import { HUD_H, HUD_PX, HUD_LOW, AMMO_W, AMMO_H, FEED, FEED_W, FEED_H, findCounters, chooseCounter, newKills } from './hud.js';
+import { HUD_H, HUD_PX, HUD_LOW, AMMO_W, AMMO_H, FEED, FEED_W, FEED_H, BANNER, BANNER_W, BANNER_H, findCounters, chooseCounter, followCount, patch, newKills, newBanners } from './hud.js';
+import { guessGame, knows, knownCounter, readKnown } from './known.js';
+import { gameById } from './games.js';
 
 const ZOOM = 0.5, WIDE = 0.95; // side of the two looks around the crosshair, in screen heights
 const DET = 416;
@@ -121,7 +123,7 @@ export function seek(video, t) {
 
 /* ---------- the measuring run ---------- */
 /**
- * opt: { start, end, view: 'first'|'third', numbers: read damage numbers, feed: colour of the player's own kill-feed rows, rect, aim:{x,y}, ammoBox, signal, screen:<canvas> }
+ * opt: { start, end, game: the player's pick from games.js, or null to work it out, rect, aim:{x,y}, ammoBox, signal, screen:<canvas> }
  * rect and aim are fractions of the video. onStage(text), onShow({done, box, frame, shotsHeard, onTarget})
  */
 export async function analyze(video, blob, opt, { onStage, onShow }) {
@@ -135,7 +137,7 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
   const VW = video.videoWidth, VH = video.videoHeight;
   const R = { x: opt.rect.x * VW, y: opt.rect.y * VH, w: opt.rect.w * VW, h: opt.rect.h * VH };
   const H = R.h, ax = opt.aim.x * VW, ay = opt.aim.y * VH;
-  const third = opt.view === 'third';
+  let game = opt.game ?? gameById('other'), third = game.view === 'third', guess = null;
   const likely = sound.onsets.filter((o) => o.p > 0.3).map((o) => o.t);
 
   // Reused boards for cutting pictures out of the clip.
@@ -154,16 +156,30 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
   const square = (name, size, side) => cut(name, size, size, ax - (side * H) / 2, ay - (side * H) / 2, side * H, side * H);
 
   // Look at the bottom of the screen at a few moments, mostly around shots, to find the ammo counter.
-  onStage('Finding your ammo counter');
-  const places = [];
+  onStage('Working out your game');
+  const places = [], seenLooks = [];
   if (opt.ammoBox) places.push({ x: opt.ammoBox.x * VW, y: opt.ammoBox.y * VH, w: opt.ammoBox.w * VW, h: opt.ammoBox.h * VH, size: null });
   {
-    const strip = Math.round((R.w / H) * HUD_PX), looks = [];
+    const strip = Math.round((R.w / H) * HUD_PX), looks = seenLooks;
     for (const t of lookTimes(likely, from, to)) {
       await seek(video, t); stop();
-      looks.push({ t, nums: (await readScreen({ kind: 'strip', w: strip, pic: cut('strip', strip, HUD_H, R.x, R.y + H * (1 - HUD_LOW), R.w, H * HUD_LOW) })) ?? [] });
+      looks.push({ t, bars: false, nums: [], ...(await readScreen({ kind: 'strip', w: strip, pic: cut('strip', strip, HUD_H, R.x, R.y + H * (1 - HUD_LOW), R.w, H * HUD_LOW) })) });
     }
-    for (const p of findCounters(looks, small ? 2 : 3)) places.push({ x: R.x + p.x * H, y: R.y + (1 - HUD_LOW + p.y) * H, w: p.w * H, h: p.h * H, size: p.size });
+    // The screen layout gives some games away. That beats the player's pick, which may be left over from last time.
+    guess = opt.isDemo ? null : guessGame(looks, R.w / H);
+    if (guess) game = gameById(guess.id);
+    if (guess || opt.game) third = game.view === 'third';
+    else if (find) { // nothing to go by: a big figure standing in the same spot all along is the player's own
+      const own = [];
+      for (const t of lookTimes([], from, to).filter((_, i) => i % 3 === 0)) {
+        await seek(video, t); stop();
+        const r = await find({ zoom: square('wide', DET, WIDE), zoomCrop: WIDE, wideCrop: WIDE, third: false });
+        own.push(r.boxes.some((b) => b.s > 0.35 && b.h > 0.3 && b.y > 0.02 && Math.abs(b.x) < 0.45));
+      }
+      third = own.filter(Boolean).length > own.length * 0.6;
+    }
+    const spot = knows(game.id) && !opt.ammoBox ? knownCounter(game.id, looks, R.w / H, patch) : null;
+    for (const p of spot && (guess || spot.seen > 2) ? [spot, ...findCounters(looks, small ? 1 : 2)] : findCounters(looks, small ? 2 : 3)) places.push({ x: R.x + p.x * H, y: R.y + (1 - HUD_LOW + p.y) * H, w: p.w * H, h: p.h * H, size: p.size, known: p.known, items: p.items });
   }
 
   const showW = Math.min(960, VW), showH = Math.round((showW * VH) / VW);
@@ -184,13 +200,14 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
       ammo: opt.ammoBox ? cut('ammo', 64, 32, opt.ammoBox.x * VW, opt.ammoBox.y * VH, opt.ammoBox.w * VW, opt.ammoBox.h * VH) : undefined,
     }).then((m) => Object.assign(f, m))];
     // Damage numbers only matter around a shot: just before it, to know what was already on screen, and a while after.
-    if (opt.numbers && (!likely.length || likely.some((s) => t - s > -0.25 && t - s < 1.1))) {
+    if (game.numbers && (!likely.length || likely.some((s) => t - s > -0.25 && t - s < 1.1))) {
       const w = (NUM_W / NUM_PX) * H, h = (NUM_H / NUM_PX) * H;
       jobs.push(readScreen({ kind: 'numbers', pic: cut('nums', NUM_W, NUM_H, ax - w / 2, ay - h * NUM_UP, w, h) }).then((r) => { f.nums = r ?? []; }));
     }
     f.ammoReads = places.map(() => null);
-    places.forEach((p, i) => jobs.push(readScreen({ kind: 'ammo', size: p.size, pic: cut('count', AMMO_W, AMMO_H, p.x, p.y, p.w, p.h) }).then((r) => { f.ammoReads[i] = r; })));
-    if (opt.feed && frames.length % 2) jobs.push(readScreen({ kind: 'feed', colour: opt.feed, pic: cut('feed', FEED_W, FEED_H, R.x + R.w - FEED.x * H, R.y + FEED.y * H, FEED.w * H, FEED.h * H) }).then((r) => { f.feed = r ?? []; }));
+    places.forEach((p, i) => jobs.push(readScreen({ kind: 'ammo', size: p.size, fixed: p.known, pic: cut('count', AMMO_W, AMMO_H, p.x, p.y, p.w, p.h) }).then((r) => { f.ammoReads[i] = r; })));
+    if (game.id === 'fortnite' && !opt.isDemo) jobs.push(readScreen({ kind: 'banner', pic: cut('banner', BANNER_W, BANNER_H, R.x + R.w / 2 - (BANNER.w / 2) * H, R.y + BANNER.up * H, BANNER.w * H, BANNER.h * H) }).then((r) => { f.banner = !!r; }));
+    if (game.feed && frames.length % 2) jobs.push(readScreen({ kind: 'feed', colour: game.feed, pic: cut('feed', FEED_W, FEED_H, R.x + R.w - FEED.x * H, R.y + FEED.y * H, FEED.w * H, FEED.h * H) }).then((r) => { f.feed = r ?? []; }));
     const busy = likely.some((s) => t - s > -0.35 && t - s < 0.3);
     if (find && (busy || t - lastSeen < 0.3 || t - lastLook > 0.08)) {
       lastLook = t; f.looked = true;
@@ -298,17 +315,19 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
   });
 
   const boxes = solve(frames, { third });
-  const count = chooseCounter(places.map((_, i) => frames.map((f) => ({ t: f.t, v: f.ammoReads[i]?.v ?? null, s: f.ammoReads[i]?.s ?? 0 }))), sound.onsets, sound.state);
-  const kills = newKills(frames.filter((f) => f.feed).map((f) => ({ t: f.t, rows: f.feed })));
-  frames.forEach((f, i) => { f.target = boxes[i]; if (count) { f.left = count.counts[i]; f.read = !!f.ammoReads[count.which]; } if (!opt.keep) { delete f.dets; delete f.ammoReads; delete f.feed; } delete f.pic; delete f.done; delete f.drawn; });
-  return { frames, onsets: sound.onsets, sound: sound.state, clarity: sound.clarity, usedAmmo: !!opt.ammoBox, count: count && { shots: count.shots, sure: count.sure, matched: count.matched }, kills, detector: !!find, start: from, end: to };
+  const reads = places.map((_, i) => frames.map((f) => ({ t: f.t, v: f.ammoReads[i]?.v ?? null, s: f.ammoReads[i]?.s ?? 0 }))), k = places.findIndex((p) => p.known);
+  const known = k < 0 ? null : readKnown(places[k], followCount(reads[k]));
+  const count = known ? { ...known, which: k } : chooseCounter(reads, sound.onsets, sound.state);
+  const kills = game.id === 'fortnite' ? newBanners(frames.filter((f) => f.banner !== undefined).map((f) => ({ t: f.t, on: f.banner }))) : newKills(frames.filter((f) => f.feed).map((f) => ({ t: f.t, rows: f.feed })));
+  frames.forEach((f, i) => { f.target = boxes[i]; if (count) { f.left = count.counts[i]; f.read = !!f.ammoReads[count.which]; } if (!opt.keep) { delete f.dets; delete f.ammoReads; delete f.feed; delete f.banner; } delete f.pic; delete f.done; delete f.drawn; });
+  return { ...(opt.keep && { reads, places, looked: seenLooks }), frames, onsets: sound.onsets, sound: sound.state, clarity: sound.clarity, usedAmmo: !!opt.ammoBox, count: count && { shots: count.shots, sure: count.sure, matched: count.matched, known: !!count.known }, kills, game: guess?.id ?? null, third, detector: !!find, start: from, end: to };
 }
 
 /** Moments worth a look for the ammo counter: just before and after bursts, and spread over the clip. */
 function lookTimes(likely, from, to) {
-  const want = [], len = to - from, most = small ? 9 : 14;
-  for (let i = 0; i < 5; i++) want.push(from + (len * (i + 0.5)) / 5);
-  const step = Math.max(1, Math.ceil(likely.length / (most - 5)));
+  const want = [], len = to - from, most = small ? 13 : 20, even = small ? 6 : 9;
+  for (let i = 0; i < even; i++) want.push(from + (len * (i + 0.5)) / even);
+  const step = Math.max(1, Math.ceil(likely.length / (most - even)));
   for (let i = 0; i < likely.length; i += step) want.push(likely[i] + 0.12);
   return want.filter((t) => t >= from && t < to - 0.05).sort((a, b) => a - b).filter((t, i, a) => !i || t - a[i - 1] > 0.08).slice(0, most + 2);
 }

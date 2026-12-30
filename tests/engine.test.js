@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { findOnsets, rateOnsets, pickShots } from '../js/audio.js';
 import { aimMotion, hitmarker, digitMask, maskChange, MARK, MOTION_W, MOTION_H } from '../js/vision.js';
 import { solve } from '../js/track.js';
 import { report } from '../js/score.js';
-import { followCount, chooseCounter, newKills } from '../js/hud.js';
+import { followCount, chooseCounter, newKills, newBanners, patch as patchFor } from '../js/hud.js';
+import { guessGame, knownCounter, readKnown } from '../js/known.js';
 import { GAMES, gameById, ruleFor } from '../js/games.js';
 
 let seed = 5;
@@ -199,4 +201,42 @@ test('score: nobody in sight is a miss only once the finder has seen enemies in 
   const clip = (known) => ({ frames: Array.from({ length: 150 }, (_, i) => { const t = i / 30, on = known && t < 2.5; return { t, dx: 0, dy: 0, ok: true, x: 0, flash: 0, target: on ? { ...seen, head: null } : null, dets: on ? [seen] : [] }; }), onsets: [], sound: 'ok', clarity: 1, detector: true, count: { shots: [1, 1.3, 1.6, 1.9, 3.5, 4].map((t) => ({ t })), sure: 1, matched: 1 }, kills: [], start: 0, end: 5 });
   assert.deepEqual(report(clip(true), { game: { marker: false } }).shots.map((s) => s.verdict), ['hit', 'hit', 'hit', 'hit', 'miss', 'miss']);
   assert.ok(report(clip(false), { game: { marker: false } }).shots.every((s) => s.verdict === 'unsure'));
+});
+
+/* ---------- knowing the game ---------- */
+const at = (v, x, y, h, w = h * 0.9) => ({ v, x: x * 1.778, y: y - 0.7 - h / 2, w, h, s: 1 }); // x, y as fractions of a 16:9 screen
+const LOOKS = {
+  fortnite: () => ({ bars: true, nums: [at(28, 0.6, 0.86, 0.028)] }),
+  valorant: () => ({ bars: false, nums: [at(100, 0.31, 0.945, 0.032), at(6, 0.68, 0.945, 0.032), at(24, 0.71, 0.945, 0.015)] }),
+  cs2: () => ({ bars: false, nums: [at(100, 0.08, 0.95, 0.03), at(30, 0.9, 0.95, 0.03)] }),
+};
+test('the game is recognised from its screen', () => {
+  for (const [id, look] of Object.entries(LOOKS)) assert.equal(guessGame(Array.from({ length: 12 }, look), 1.778)?.id, id);
+  assert.equal(guessGame(Array.from({ length: 12 }, () => ({ bars: false, nums: [at(5, 0.5, 0.75, 0.03)] })), 1.778), null);
+});
+test('Fortnite is still recognised when the player is out for most of the clip', () => {
+  assert.equal(guessGame(Array.from({ length: 16 }, (_, i) => ({ bars: i < 3, nums: [] })), 1.778)?.id, 'fortnite');
+});
+test('old Fortnite: the loaded bullets are followed, not the spare ones', () => {
+  const looks = Array.from({ length: 10 }, (_, i) => ({ t: i, bars: true, nums: [at(6, 0.455, 0.777, 0.03, 0.015), at(12, 0.487, 0.777, 0.03)] }));
+  const spot = knownCounter('fortnite', looks, 1.778, patchFor);
+  assert.ok(Math.abs(spot.x + spot.w / 2 - 0.455 * 1.778) < 0.03);
+  const got = { shots: [{ t: 3, left: 5 }], seen: 1, sure: 1 };
+  assert.equal(readKnown(spot, got).shots.length, 1);
+  // The same drop with no spare bullets beside it is a grenade being thrown.
+  assert.equal(readKnown({ ...spot, items: spot.items.map((l) => ({ ...l, gun: false })) }, got).shots.length, 0);
+});
+test('a known game with steady ammo has no shots, whatever the sound says', () => {
+  const raw = JSON.parse(readFileSync(new URL('./demo-raw.json', import.meta.url)));
+  raw.count = { shots: [], sure: 1, matched: 1, known: true };
+  assert.equal(report(raw, { game: gameById('fortnite') }).shots.length, 0);
+});
+test('ammo spinning down during a reload is not shooting', () => {
+  assert.equal(follow([...Array(20).fill(12), 8, 6, 3, null, null, ...Array(30).fill(16)]).shots.length, 0);
+  assert.equal(follow([...Array(20).fill(12), ...Array(6).fill(11), ...Array(6).fill(10), ...Array(20).fill(9)]).shots.length, 3);
+});
+test('an elimination message counts once, when it appears', () => {
+  const looks = Array.from({ length: 60 }, (_, i) => ({ t: i / 20, on: i >= 20 && i < 50 && i % 4 !== 1 }));
+  assert.deepEqual(newBanners(looks).map((k) => k.t), [1]);
+  assert.equal(newBanners([{ t: 1, on: true }, { t: 3, on: true }]).length, 0);
 });

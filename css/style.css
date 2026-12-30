@@ -13,7 +13,7 @@ p{margin:0}
 a{color:inherit}
 button,input,select{font:inherit;color:inherit}
 :focus-visible{outline:3px solid #6cc6ee;outline-offset:3px}
-header,.hero,.results,footer{padding-inline:max(16px,calc(50vw - 620px))}
+header,.hero,.results,.total,footer{padding-inline:max(16px,calc(50vw - 620px))}
 header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:12px 4px}
 .logo{display:flex;align-items:center;gap:9px;font:800 31px/1 var(--h);text-decoration:none;color:var(--ink)}
 .logo svg{width:36px;height:36px;color:var(--ink)}
@@ -25,9 +25,9 @@ h1{color:var(--ink)}
 .pick{position:relative;z-index:3;margin-bottom:14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
 .more{min-height:60px;padding:6px 42px 6px 18px;border:0;border-radius:14px;background:var(--ink3);background-image:linear-gradient(45deg,#0000 50%,currentColor 0),linear-gradient(-45deg,#0000 50%,currentColor 0);background-position:right 23px center,right 16px center;background-size:7px 7px;background-repeat:no-repeat;color:var(--chalk);font-weight:600;cursor:pointer}
 .more:hover{background-color:#47555e}.more.on{background-color:var(--red);color:var(--ink)}
-.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.tiles{display:grid;grid-template-columns:1.15fr repeat(4,minmax(0,1fr));gap:12px}
 .tile{min-height:60px;padding:8px 16px;border:0;border-radius:14px;background:var(--ink);color:#fff;font:800 clamp(24px,2.2vw,30px)/.95 var(--h);text-align:left;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;transition:transform .18s,background .18s}
-.tile:nth-child(n+3){background:#fff;color:var(--ink)}
+.tile:nth-child(n+4){background:#fff;color:var(--ink)}
 .tile:hover{transform:translateY(-3px)}
 .tile svg{flex:none;width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;opacity:0}
 .tile[aria-pressed=true]{background:var(--red);color:var(--ink)}.tile[aria-pressed=true] svg{opacity:1}
@@ -80,6 +80,13 @@ input[type=search],select{width:100%;min-height:46px;padding:8px 14px;background
 .trim{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;align-items:center;font-size:15px}
 input[type=range]{width:100%;height:32px;accent-color:var(--red)}
 .err{padding:12px 14px;border-radius:10px;background:#ffe1da;color:var(--ink);font-size:15px}
+.total{padding-block:clamp(20px,3vw,40px) clamp(36px,5vw,72px);text-align:center}.total:focus{outline:0}
+/* The big number is black where it crosses the white half and white where it crosses the dark half. */
+.total>*{width:fit-content;margin-inline:auto;background:linear-gradient(90deg,var(--ink) 50%,#fff 50%);background-size:100vw 100%;background-position:center;-webkit-background-clip:text;background-clip:text;color:transparent}
+.total h2{font-size:clamp(30px,3.4vw,46px)}
+.huge{font:800 clamp(210px,36vw,540px)/.82 var(--h);letter-spacing:-.03em;padding:.06em .06em .05em 0;font-variant-numeric:tabular-nums}
+.tally{font:800 clamp(30px,3.4vw,46px)/1.1 var(--h)}
+.total .note{margin-top:8px;font-size:17px;font-weight:600;max-width:min(60ch,100%)}
 .results{padding-block:0 clamp(28px,4vw,56px)}
 .ready{color:var(--ink);font:800 32px/1.05 var(--h);max-width:calc(50% - 24px);margin-bottom:16px}.ready:focus{outline:0}
 /* Six boxes: slate on the white half, pale on the dark half. Each one opens in place. */
@@ -143,7 +150,8 @@ footer{padding-block:12px 36px;color:var(--ink);font-size:15px;display:grid;grid
  body{background:var(--ink)}#rings{position:absolute}.intro p{color:var(--ink)}.ready{color:var(--chalk);max-width:none}footer p{color:var(--dim)}
  .results{padding-top:22px}
  .stage{min-height:340px}.pick{grid-template-columns:minmax(0,1fr)}.more{min-height:48px;background-color:var(--ink)}.menu{top:auto;bottom:-8px;transform:translateY(100%)}
- .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tile:nth-child(n){background:var(--ink);color:#fff}.tile[aria-pressed=true]:nth-child(n){background:var(--red);color:var(--ink)}
+ .total>*{background:none;color:var(--chalk)}
+ .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tile:first-child{grid-column:1/-1}.tile:nth-child(n){background:var(--ink);color:#fff}.tile[aria-pressed=true]:nth-child(n){background:var(--red);color:var(--ink)}
  .has .panel{padding:4px 16px 16px}
 }
 @media(max-width:560px){

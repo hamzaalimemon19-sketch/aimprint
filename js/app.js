@@ -16,10 +16,13 @@ const store = {
 const video = $('video'), overlay = $('overlay');
 startRings($('rings'));
 const WHOLE = { x: 0, y: 0, w: 1, h: 1 };
-const S = { game: gameById(store.get('aimprint.game', 'fortnite')), blob: null, url: null, isDemo: false, box: null, rect: WHOLE, aim: { x: 0.5, y: 0.5 }, raw: null, rep: null, edits: {}, added: [], threshold: 0.55, sel: null, run: null };
+const S = { pick: store.get('aimprint.pick', 'auto'), blob: null, url: null, isDemo: false, box: null, rect: WHOLE, aim: { x: 0.5, y: 0.5 }, raw: null, rep: null, edits: {}, added: [], threshold: 0.55, sel: null, run: null };
 
 // The demo clip is a first-person game with hitmarkers, whatever game is picked.
-const game = () => (S.isDemo ? { marker: true, numbers: false, view: 'first' } : S.game);
+const DEMO = { name: 'Demo clip', marker: true, numbers: false, view: 'first' };
+const picked = () => (S.isDemo ? DEMO : S.pick === 'auto' ? null : gameById(S.pick));
+// What the clip itself shows beats the pick.
+const game = () => (S.raw?.game ? gameById(S.raw.game) : picked() ?? gameById('other'));
 
 /* ---------- picking a game ---------- */
 function drawGames() {
@@ -28,20 +31,20 @@ function drawGames() {
   let group = '';
   $('gameList').innerHTML = list.map((g) => {
     const head = g.group !== group ? `<p>${esc(group = g.group)}</p>` : '';
-    const on = g.id === S.game.id;
+    const on = g.id === S.pick;
     return `${head}<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-id="${g.id}">${esc(g.name)}</button>`;
   }).join('') || '<p>No match. Pick “Any other shooter” and it will still work.</p><button type="button" role="radio" aria-checked="false" data-id="other">Any other shooter</button>';
   if (!$('gameList').querySelector('[tabindex="0"]')) $('gameList').querySelector('button')?.setAttribute('tabindex', '0');
   const top = GAMES.slice(0, 4);
-  $('tiles').innerHTML = top.map((g) => `<button type="button" class="tile" aria-pressed="${g.id === S.game.id}" data-id="${g.id}">${esc(g.name)}<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 21l8 8 16-18"/></svg></button>`).join('');
-  $('rule').textContent = S.isDemo ? '' : ruleFor(S.game);
-  const other = !top.includes(S.game);
-  $('more').textContent = other ? S.game.name : 'More games';
+  $('tiles').innerHTML = [{ id: 'auto', name: 'Find my game' }, ...top].map((g) => `<button type="button" class="tile" aria-pressed="${g.id === S.pick}" data-id="${g.id}">${esc(g.name)}<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 21l8 8 16-18"/></svg></button>`).join('');
+  $('rule').textContent = S.isDemo ? '' : S.pick === 'auto' ? 'Your game is worked out from the clip.' : ruleFor(gameById(S.pick));
+  const other = S.pick !== 'auto' && !top.some((g) => g.id === S.pick);
+  $('more').textContent = other ? gameById(S.pick).name : 'More games';
   $('more').classList.toggle('on', other);
 }
 function pick(id, focus) {
-  S.game = gameById(id);
-  store.set('aimprint.game', id);
+  S.pick = id;
+  store.set('aimprint.pick', id);
   drawGames();
   const b = $('gameList').querySelector(`[data-id="${id}"]`);
   if (focus) b?.focus();
@@ -231,7 +234,8 @@ async function run() {
   $('viewer').scrollIntoView({ block: 'center' });
   try {
     S.raw = S.rep = null;
-    S.raw = await analyze(video, S.blob, { start, end, view: game().view, numbers: game().numbers, feed: game().feed, rect: S.rect, aim: S.aim, ammoBox: S.box, screen: $('screen'), signal: ctl.signal }, {
+    $('total').hidden = true;
+    S.raw = await analyze(video, S.blob, { start, end, game: picked(), isDemo: S.isDemo, rect: S.rect, aim: S.aim, ammoBox: S.box, screen: $('screen'), signal: ctl.signal }, {
       onStage(text) { $('liveStage').textContent = text; },
       onShow(p) {
         $('screen').hidden = false;
@@ -244,8 +248,8 @@ async function run() {
     Object.assign(S, { edits: {}, added: [], threshold: 0.55, sel: null });
     $('live').hidden = true; // before scrolling, so the page does not shift afterwards
     redraw();
-    $('results').scrollIntoView();
-    $('ready').focus({ preventScroll: true });
+    $('total').scrollIntoView();
+    $('total').focus({ preventScroll: true });
   } catch (e) {
     if (e.name !== 'AbortError') { console.error(e); fail('Something went wrong while reading this clip. Try a shorter part of it, or save it as MP4 and try again.'); }
   } finally {
@@ -281,6 +285,7 @@ function shotMap(rep) {
 }
 
 function headline(rep) {
+  if (!rep.shots.length && S.raw.count?.known) return ['No shots fired', 'Your ammo never went down in this part of the clip. Pick a part where you shoot.'];
   if (!rep.shots.length) return ['No shots found', 'Make sure you fire in this part of the clip. If there is music over it, mark your ammo number and measure again.'];
   if (rep.accuracy === null) return ['Not enough to go on', 'Most of your shots had no clear hitmarker or enemy near them, so there is no percentage yet. Open Shot-event matching to mark each shot as a hit or a miss, or try a sharper clip.'];
   const weak = rep.tips[0];
@@ -290,7 +295,7 @@ function headline(rep) {
 /** Where the headline came from, in one plain line. */
 function sources(rep) {
   const n = (k) => rep.shots.filter((s) => s.verdict === 'hit' && !s.edited && s.by === k).length;
-  const say = [[n('number'), 'from damage numbers'], [n('marker'), 'from hitmarkers'], [n('kill'), 'from your kills in the kill feed'], [n('aim'), 'from your crosshair being on an enemy']].filter(([k]) => k);
+  const say = [[n('number'), 'from damage numbers'], [n('marker'), 'from hitmarkers'], [n('kill'), S.raw.game === 'fortnite' ? 'from your eliminations and knocks' : 'from your kills in the kill feed'], [n('aim'), 'from your crosshair being on an enemy']].filter(([k]) => k);
   const shots = { count: 'Shots were counted from your ammo number', ammo: 'Shots were counted from your ammo number', sound: 'Shots were counted by sound', flash: 'Shots were counted from muzzle flashes' }[rep.from];
   return `${shots}.${say.length ? ` Hits: ${say.map(([k, t]) => `${k} ${t}`).join(', ')}.` : ''}`;
 }
@@ -321,6 +326,7 @@ const chartTime = (e) => { const r = $('plot').getBoundingClientRect(), x = ((e.
 const BOXES = ['yolo', 'ocr', 'move', 'audio', 'match', 'dash'];
 /** Empties the boxes until there is a clip to talk about. */
 function blank(note) {
+  $('total').hidden = true;
   $('ready').textContent = note ?? 'Press a box to see what it tracks';
   for (const id of BOXES) $(`data-${id}`).innerHTML = `<p class="empty">${note ? 'Your numbers show up here when the clip has been read.' : S.blob ? 'Press “Measure my aim” to see your numbers here.' : 'Add a clip to see your numbers here.'}</p>`;
 }
@@ -349,11 +355,11 @@ function yoloBox(rep) {
 function ocrBox(rep) {
   const c = S.raw.count?.shots ?? [], left = c.map((s) => s.left).filter((v) => v != null);
   const reloads = left.filter((v, i) => i && v > left[i - 1]).length;
-  const popped = rep.shots.filter((s) => s.dmg), feed = game().feed;
+  const popped = rep.shots.filter((s) => s.dmg), banner = S.raw.game === 'fortnite', feed = game().feed || banner;
   return facts([
-    ['Shots counted from ammo', c.length || null, c.length ? `Read clearly ${Math.round(S.raw.count.sure * 100)}% of the time` : 'No ammo number could be followed in this clip. If yours is on screen, use “Mark your ammo number” by your clip and measure again.'],
+    ['Shots counted from ammo', S.raw.count?.known ? c.length : c.length || null, S.raw.count?.known && !c.length ? 'Your ammo never went down' : c.length ? `Read clearly ${Math.round(S.raw.count.sure * 100)}% of the time` : 'No ammo number could be followed in this clip. If yours is on screen, use “Mark your ammo number” by your clip and measure again.'],
     ['Ammo', left.length ? `${left[0] + 1}<small> to </small>${left.at(-1)}` : null, left.length ? (reloads ? `With ${some(reloads, 'reload')} on the way` : 'No reload seen') : ''],
-    ['Kills in the feed', feed ? S.raw.kills.length : null, feed ? 'Your own kills only' : 'The kill feed is read in CS2 and Valorant.'],
+    [banner ? 'Eliminated or knocked' : 'Kills in the feed', feed ? S.raw.kills.length : null, banner ? 'Read from the message in the middle of the screen' : feed ? 'Your own kills only' : 'Kills are read in CS2, Valorant and Fortnite.'],
     ['Damage numbers', popped.length || null, popped.length ? `${popped.reduce((a, s) => a + s.dmg, 0)} damage added up` : 'None popped up after your shots.'],
   ]);
 }
@@ -393,7 +399,7 @@ function matchBox(rep) {
 }
 function dashBox(rep) {
   const [h, sub] = headline(rep);
-  return `<div class="score"><h3>Accuracy</h3><div class="big">${rep.accuracy === null ? '–' : `${rep.accuracy}<sup>%</sup>`}</div><p class="hits">${esc(h)}</p><p>${esc(sub)}</p></div>
+  return `<div class="score"><h3>Total accuracy</h3><div class="big">${rep.accuracy === null ? '–' : `${rep.accuracy}<sup>%</sup>`}</div><p class="hits">${esc(h)}</p><p>${esc(sub)}</p></div>
   ${facts(['head', 'reaction', 'tracking', 'steady'].map((id) => skill(rep, id)))}
   ${rep.trust !== 'none' ? `<div class="trust"><b>${WORD[rep.trust]}</b><p>${esc(sources(rep))}</p>${rep.doubts.length ? `<ul>${rep.doubts.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}</div>` : ''}
   ${rep.tips.length ? `<h3>What to improve</h3><div class="fix">${rep.tips.map((t) => `<section><h4>${esc(t.title)}</h4><p>${esc(t.why)} <b>${esc(t.proof)}.</b></p><p><b>Fix it:</b> ${esc(t.fix)}</p><p><b>Practise:</b> ${esc(t.drill)}</p>${t.at != null ? `<button type="button" class="quiet" data-go="${t.at}">See it at ${precise(t.at)}</button>` : ''}</section>`).join('')}</div>` : ''}
@@ -405,7 +411,10 @@ function redraw() {
   const keepScroll = document.querySelector('.chips')?.scrollTop ?? 0;
   const draw = { yolo: yoloBox, ocr: ocrBox, move: moveBox, audio: audioBox, match: matchBox, dash: dashBox };
   for (const id of BOXES) $(`data-${id}`).innerHTML = draw[id](rep);
-  $('ready').textContent = 'Your stats are ready. Press a box to open it.';
+  const [h, sub] = headline(rep);
+  $('total').innerHTML = `<h2>Total accuracy</h2><div class="huge">${rep.accuracy === null ? '–' : `${rep.accuracy}%`}</div><p class="tally">${esc(h)}</p><p class="note">${esc(rep.accuracy === null ? sub : S.isDemo ? 'Demo clip' : S.raw.game ? `Read as ${game().name}, from the look of your screen` : game().id === 'other' ? 'Game not recognised. Pick it at the top if a shot looks wrong.' : `Read as ${game().name}`)}</p>`;
+  $('total').hidden = false;
+  $('ready').textContent = 'Press a box for the details';
   document.querySelector('.chips').scrollTop = keepScroll;
 }
 
@@ -438,7 +447,7 @@ $('results').addEventListener('click', async (e) => {
   } else if (b.id === 'undo') { S.edits = {}; S.added = []; redraw(); }
   else if (b.id === 'again') { $('check').scrollIntoView(); $('file').click(); }
   else if (b.id === 'copy') {
-    const r = S.rep, text = `My ${S.isDemo ? 'demo clip' : S.game.name} aim on Aimprint: ${r.accuracy === null ? 'not enough shots to score yet' : `${r.accuracy}% (${r.hits} of ${r.judged} shots)`}.${r.tips[0] ? ` Working on: ${r.tips[0].title.toLowerCase()}.` : ''}`;
+    const r = S.rep, text = `My ${S.isDemo ? 'demo clip' : game().name} aim on Aimprint: ${r.accuracy === null ? 'not enough shots to score yet' : `${r.accuracy}% (${r.hits} of ${r.judged} shots)`}.${r.tips[0] ? ` Working on: ${r.tips[0].title.toLowerCase()}.` : ''}`;
     try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch { b.textContent = 'Copy was blocked'; }
     setTimeout(() => { b.textContent = 'Copy my result'; }, 1600);
   }

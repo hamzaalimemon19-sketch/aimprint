@@ -47,10 +47,13 @@ export function findCounters(looks, most = 4) {
     if (!down) continue;
     out.push({ ...k, score: down - up * 0.8 + (k.at.length / looks.length) * 2 + Math.min(1, k.h * 25) });
   }
-  return out.sort((a, b) => b.score - a.score).slice(0, most).map((k) => {
-    const h = k.h, w = Math.max(k.x1 - k.x0, h * 1.9) + h * 1.6, bw = Math.max(w, (h * 1.6 * AMMO_W) / AMMO_H), bh = (bw * AMMO_H) / AMMO_W;
-    return { x: (k.x0 + k.x1) / 2 - bw / 2, y: k.base - h / 2 - bh / 2, w: bw, h: bh, size: h / bh };
-  });
+  return out.sort((a, b) => b.score - a.score).slice(0, most).map(patch);
+}
+
+/** The small patch to watch around a number: { x, y, w, h, size } in the units of its place. */
+export function patch(k) {
+  const h = k.h, w = Math.max(k.x1 - k.x0, h * 1.9) + h * 1.6, bw = Math.max(w, (h * 1.6 * AMMO_W) / AMMO_H), bh = (bw * AMMO_H) / AMMO_W;
+  return { x: (k.x0 + k.x1) / 2 - bw / 2, y: k.base - h / 2 - bh / 2, w: bw, h: bh, size: h / bh };
 }
 
 /** A countdown loses one every second whatever the player does. */
@@ -85,11 +88,12 @@ export function chooseCounter(reads, onsets, sound) {
 }
 
 /** The counter's number inside its small patch, or null. `size` is the height its digits should have, 0 to 1. */
-export function readCounter(rgba, size, W = AMMO_W, H = AMMO_H) {
+export function readCounter(rgba, size, W = AMMO_W, H = AMMO_H, fixed = false) {
   let best = null, top = 0;
   for (const n of hudNumbers(rgba, W, H)) {
     const r = size ? n.h / H / size : 1; // a counter marked by hand has no known size
     if (r < 0.75 || r > 1.3) continue;
+    if (fixed && Math.abs((n.x + n.w / 2) / W - 0.5) > 0.24) continue; // the spare bullets next to it
     const s = n.s * (1 - Math.abs(r - 1)) * (1 - Math.abs((n.y + n.h / 2) / H - 0.5));
     if (s > top) { top = s; best = n; }
   }
@@ -137,9 +141,63 @@ export function followCount(reads) {
   for (let i = 0; i < reads.length; i++) {
     if (reads[i].v !== null) { read++; if (reads[i].v === counts[i]) right++; }
     const d = i ? counts[i - 1] - counts[i] : 0;
-    if (d > 0 && d <= 4) for (let n = 0; n < d; n++) shots.push({ t: reads[i - 1].t + ((reads[i].t - reads[i - 1].t) * (n + 1)) / d, left: counts[i - 1] - n - 1 });
+    // Four or more gone between two frames that were both read is a reload or a new gun.
+    if (d > 3 && reads[i].t - reads[i - 1].t < 0.06 && reads[i].v !== null && reads[i - 1].v !== null) continue;
+    if (d > 0 && d <= 4) for (let n = 0; n < d; n++) shots.push({ i, t: reads[i - 1].t + ((reads[i].t - reads[i - 1].t) * (n + 1)) / d, left: counts[i - 1] - n - 1 });
   }
-  return { shots, counts, sure: read ? right / read : 0, seen: read / reads.length };
+  // The count must really have been read at the value a run of drops ends on. If it was not, this was a reload, not shots.
+  const backed = (s) => { let hit = 0; for (let j = s.i; j < reads.length && counts[j] === s.left && reads[j].t - s.t < 1.5; j++) if (reads[j].v === s.left) hit++; return hit > 0; };
+  for (let k = shots.length - 1, ok = true; k >= 0; k--) {
+    const next = shots[k + 1];
+    if (!next || next.t - shots[k].t > 0.2 || next.left !== shots[k].left - 1) ok = backed(shots[k]); else ok = ok || backed(shots[k]);
+    shots[k].ok = ok;
+  }
+  const kept = shots.filter((s) => s.ok).map(({ t, left }) => ({ t, left }));
+  return { shots: kept, counts, sure: read ? right / read : 0, seen: read / reads.length };
+}
+
+/* ---------- Fortnite's "ELIMINATED name" and "KNOCKED DOWN name" ---------- */
+export const BANNER = { w: 0.84, up: 0.6, h: 0.22 }; // centred on the screen: width, top and height in screen heights
+export const BANNER_W = 756, BANNER_H = 198;
+/** Is it written there? A row of white capitals, then a name in strong yellow or red, together in the middle of the screen. */
+export function bannerName(rgba, W = BANNER_W, H = BANNER_H) {
+  const all = strokes(rgba, W, H), white = [], bold = [];
+  for (const p of all) {
+    if (p.h < H * 0.05 || p.h > H * 0.2) continue;
+    const [r, g, b] = p.rgb, low = Math.min(r, g, b), high = Math.max(r, g, b);
+    if (low > 165 && high - low < 45) white.push(p); else if (r > 140 && r - b > 70 && (g > r * 0.68 || g < r * 0.45)) bold.push(p);
+  }
+  white.sort((p, q) => p.x - q.x);
+  bold.sort((p, q) => p.x - q.x);
+  // The white words can be hidden by something bright behind them. A long name just right of the middle is enough then.
+  const long = bold.some((a, i) => {
+    if (a.h < H * 0.08 || a.x < W * 0.4 || a.x > W * 0.62) return false;
+    let last = a, n = 1;
+    for (const c of bold.slice(i + 1)) if (c.x > last.x && c.x - last.x - last.w < a.h * 1.6 && Math.abs(c.y + c.h / 2 - a.y - a.h / 2) < a.h * 0.4 && c.h < a.h * 1.6 && c.h > a.h * 0.5 && Math.hypot(...c.rgb.map((v, k) => v - a.rgb[k])) < 50) { last = c; n++; }
+    return n >= 6 && white.some((w) => w.x < a.x && Math.abs(w.y + w.h / 2 - a.y - a.h / 2) < a.h * 0.6);
+  });
+  if (long) return true;
+  return white.some((a) => {
+    let last = a, n = 1;
+    for (const c of white) if (c.x > last.x && c.x - last.x - last.w < a.h * 1.5 && Math.abs(c.y + c.h / 2 - a.y - a.h / 2) < a.h * 0.25 && Math.abs(c.h - a.h) < a.h * 0.25) { last = c; n++; }
+    if (n < 7) return false;
+    const name = bold.filter((c) => c.x > last.x && c.x - last.x < W * 0.4 && Math.abs(c.y + c.h / 2 - a.y - a.h / 2) < a.h * 0.8);
+    if (name.length < 2) return false;
+    const end = Math.max(...name.map((c) => c.x + c.w));
+    return Math.abs((a.x + end) / 2 - W / 2) < W * 0.12;
+  });
+}
+/** Moments a name first shows up. looks: [{ t, on }] */
+export function newBanners(looks) {
+  const out = [];
+  let last = -9, n = 0, first = 0;
+  for (const l of looks) {
+    if (!l.on) continue;
+    if (l.t - last > 1) { n = 0; first = l.t; }
+    last = l.t;
+    if (++n === 2) out.push({ t: first, slow: true });
+  }
+  return out;
 }
 
 /* ---------- kill feed ---------- */

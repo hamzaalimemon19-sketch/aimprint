@@ -1,6 +1,7 @@
 // Turns small pictures of the screen into numbers and kill-feed rows. Shared by the worker and the page.
 import { readNumbers, NUM_W, NUM_H } from './numbers.js';
-import { hudNumbers, readCounter, ownRows, HUD_H, HUD_PX, AMMO_W, AMMO_H, FEED_W, FEED_H } from './hud.js';
+import { hudNumbers, readCounter, ownRows, bannerName, HUD_H, HUD_PX, AMMO_W, AMMO_H, FEED_W, FEED_H, BANNER_W, BANNER_H } from './hud.js';
+import { twinBars } from './known.js';
 
 export function makeReader() {
   const boards = {};
@@ -11,10 +12,14 @@ export function makeReader() {
     pic.close?.();
     return g.getImageData(0, 0, w, h).data;
   };
-  return ({ kind, pic, size, colour, w }) => {
+  return ({ kind, pic, size, fixed, colour, w }) => {
     if (kind === 'numbers') return readNumbers(data(pic, NUM_W, NUM_H));
-    if (kind === 'strip') return hudNumbers(data(pic, w, HUD_H), w, HUD_H).map((n) => ({ x: n.x / HUD_PX, y: n.y / HUD_PX, w: n.w / HUD_PX, h: n.h / HUD_PX, v: n.v, s: n.s }));
-    if (kind === 'ammo') return readCounter(data(pic, AMMO_W, AMMO_H), size);
+    if (kind === 'strip') {
+      const px = data(pic, w, HUD_H);
+      return { bars: twinBars(px, w, HUD_H), nums: hudNumbers(px, w, HUD_H).map((n) => ({ x: n.x / HUD_PX, y: n.y / HUD_PX, w: n.w / HUD_PX, h: n.h / HUD_PX, v: n.v, s: n.s })) };
+    }
+    if (kind === 'banner') return bannerName(data(pic, BANNER_W, BANNER_H));
+    if (kind === 'ammo') return readCounter(data(pic, AMMO_W, AMMO_H), size, AMMO_W, AMMO_H, fixed);
     return ownRows(data(pic, FEED_W, FEED_H), colour);
   };
 }

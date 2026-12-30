@@ -34,7 +34,7 @@
   <section class="hero" id="check">
     <div class="intro">
       <h1>See how good your aim really is</h1>
-      <p>Pick your game and drop in a clip. Then press the boxes below to see your stats and how each one is tracked.</p>
+      <p>Drop in a clip from any shooter. You get your total accuracy first, then boxes to open for every other stat.</p>
     </div>
 
     <div class="pick" id="pick">
@@ -84,6 +84,8 @@
     </div>
   </section>
 
+  <section class="total" id="total" tabindex="-1" aria-live="polite" hidden></section>
+
   <section class="results" id="results" aria-label="Your stats">
     <p class="ready" id="ready" role="status" tabindex="-1">Press a box to see what it tracks</p>
     <div class="boxes">
@@ -100,7 +102,7 @@
         <div class="in" id="in-ocr" hidden>
           <div class="data" id="data-ocr"><p class="empty">Add a clip to see your numbers here.</p></div>
           <h3>How it’s tracked</h3>
-          <p>It finds the ammo number on your screen and reads it on every frame. Each time it drops by one, that is one shot. When it jumps back up, you reloaded. It also reads damage numbers, and your own kills in the CS2 and Valorant kill feeds.</p>
+          <p>It works out your game from the look of your screen, so it knows where the ammo number is, and reads it on every frame. Each time it drops by one, that is one shot. When it jumps back up, you reloaded. It also reads damage numbers, and your own kills in CS2, Valorant and Fortnite.</p>
         </div>
       </article>
       <article class="box" id="box-move">

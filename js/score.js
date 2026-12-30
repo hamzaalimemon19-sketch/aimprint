@@ -89,7 +89,7 @@ function shotTimes(raw, threshold) {
     });
     // Where the counter could not be read for a while (a scope, a menu), the sound still counts.
     const blind = (t) => { const f = raw.frames.filter((q) => Math.abs(q.t - t) < 0.4); return f.length > 4 && f.every((q) => q.read === false); };
-    if (raw.sound === 'ok') for (const s of sound) if (blind(s.t) && !list.some((q) => Math.abs(q.t - s.t) < 0.06)) list.push(s);
+    if (raw.sound === 'ok' && !raw.count.known) for (const s of sound) if (blind(s.t) && !list.some((q) => Math.abs(q.t - s.t) < 0.06)) list.push(s);
     return { from: 'count', list: dedupe(list, 0.03) };
   }
   if (raw.usedAmmo) {
@@ -150,14 +150,15 @@ export function report(input, { game, threshold = 0.55, edits = {}, added = [] }
   for (let i = 1; i < frames.length; i++) if (isUp(i) && !isUp(i - 1)) { ups++; if (all.some((s) => frames[i].t - s.t > -0.06 && frames[i].t - s.t < 0.35)) near++; }
   const marks = (ups >= 2 || (longest >= 3 && game.marker)) && near / ups > 0.55 && (game.marker || near >= 4);
 
-  const popped = damageNumbers(raw.frames);
+  // A lone digit in Fortnite is scenery: its guns do at least 10 damage.
+  const popped = damageNumbers(raw.frames).filter((n) => raw.game !== 'fortnite' || n.v >= 10);
   let damage = shareOut(popped, all);
   // A confirmed hit shows how loud the player's gun is. Far quieter sounds are not that gun.
   const loud = Math.min(...[...damage.keys()].map((i) => all[i].l ?? Infinity));
   if (Number.isFinite(loud) && from === 'sound') { all = all.filter((s, i) => s.added || damage.has(i) || !(s.l < loud - 6.5)); damage = shareOut(popped, all); }
   // A new row of your own in the kill feed: the last bullet before it landed.
   const killed = new Map();
-  for (const k of raw.kills ?? []) { const n = all.findLastIndex((s) => k.t - s.t > -0.05 && k.t - s.t < 0.75); if (n >= 0) killed.set(n, k.t); }
+  for (const k of raw.kills ?? []) { const n = all.findLastIndex((s) => k.t - s.t > -0.05 && k.t - s.t < (k.slow ? 1.6 : 0.75)); if (n >= 0) killed.set(n, k.t); }
   const seen = all.map((s, n) => {
     const next = all[n + 1]?.t ?? 1e9;
     let target = null, gapT = 0.13, mk = 0, before = 0, lead = 0, on = false, onT = 1, aimed = null;
@@ -204,7 +205,9 @@ export function report(input, { game, threshold = 0.55, edits = {}, added = [] }
   const hits = shots.filter((s) => s.verdict === 'hit').length;
   const unsure = shots.filter((s) => s.verdict === 'unsure').length, judged = shots.length - unsure;
   // A percentage from a handful of shots would mislead, so hold it back until enough are judged.
-  const accuracy = judged >= Math.min(3, shots.length) && judged >= shots.length * 0.4 ? pct(hits, judged) : null;
+  // When the ammo number gave the exact shots, half of them is enough.
+  const enough = raw.count?.known ? judged >= shots.length * 0.5 : judged >= Math.min(3, shots.length) && judged >= shots.length * 0.4;
+  const accuracy = judged && enough ? pct(hits, judged) : null;
 
   // Bursts: shots less than 0.3 s apart.
   const bursts = [];
@@ -228,7 +231,7 @@ export function report(input, { game, threshold = 0.55, edits = {}, added = [] }
   if ((method === 'aim' || method === 'both') && !raw.detector) doubts.push('Enemy detection could not load in this browser. Try Chrome or Edge, or mark the shots yourself below.');
   else if (unsure) doubts.push(`${unsure} ${unsure === 1 ? 'shot' : 'shots'} couldn’t be judged because no enemy, hitmarker or kill was visible. ${unsure === 1 ? 'It is' : 'They are'} left out of the percentage.`);
   if (method === 'both' && raw.detector) doubts.push('Hitmarkers and damage numbers were only readable on some shots. The others count as hits when your crosshair was on an enemy.');
-  if (method === 'aim' && raw.detector) doubts.push(game.marker ? 'No hitmarkers or damage numbers were found, so a shot counts as a hit when your crosshair was on an enemy.' : raw.kills?.length ? 'This game shows no hitmarkers. Hits come from your kills in the kill feed and from your crosshair being on an enemy.' : 'This game shows no hitmarkers, so a shot counts as a hit when your crosshair was on an enemy.');
+  if (method === 'aim' && raw.detector) doubts.push(game.marker ? 'No hitmarkers or damage numbers were found, so a shot counts as a hit when your crosshair was on an enemy.' : raw.kills?.length && raw.game !== 'fortnite' ? 'This game shows no hitmarkers. Hits come from your kills in the kill feed and from your crosshair being on an enemy.' : 'This game shows no hitmarkers, so a shot counts as a hit when your crosshair was on an enemy.');
   if (judged >= 4 && !hits && method === 'aim') doubts.unshift('Zero hits is unusual. If your crosshair isn’t in the middle of the picture, mark where it is above and measure again.');
   if (shots.length && shots.length < 8) doubts.push('Only a few shots were found. A longer clip gives a steadier number.');
   const trust = !shots.length ? 'none' : doubts.length === 0 ? 'high' : unsure > shots.length * 0.4 || (judged >= 4 && !hits) || doubts.length > 2 || from === 'flash' ? 'low' : 'medium';

@@ -9,6 +9,7 @@ Clips are never uploaded. Everything runs in the visitor's browser, so hosting i
 | Step | File |
 | --- | --- |
 | Finds gunshots in the sound | `js/audio.js` |
+| Recognises the game and its ammo number | `js/known.js` |
 | Finds the ammo counter, follows it down shot by shot, and reads your own kills in the CS2 and Valorant kill feeds | `js/hud.js` |
 | Reads hitmarkers and aim movement | `js/vision.js` |
 | Plays the clip and shares the work out to background workers | `js/analyze.js`, `js/signals.js` |
