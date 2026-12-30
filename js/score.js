@@ -1,13 +1,16 @@
 // Turns raw measurements into shots, percentages and advice. Pure functions.
 import { pickShots } from './audio.js';
+import { MARK, MARK_SIDE } from './vision.js';
 
 const med = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const clamp = (v, a = 0, b = 100) => Math.max(a, Math.min(b, v));
 const pct = (n, d) => (d ? Math.round((100 * n) / d) : null);
-const MARK_MIN = 26;
+const MARK_MIN = 11; // scenery almost never scores above 8
 
 /** Crosshair marks that never leave the screen are part of the crosshair, not a hit. */
-function markerLevels(frames) {
+function markerLevels(all, spot) {
+  // Only marks centred on the same spot count: a real hitmarker always appears in one place.
+  const frames = all.map((f) => ({ t: f.t, x: Math.hypot((f.ox ?? 0) - spot.ox, (f.oy ?? 0) - spot.oy) <= 2.3 ? f.x : 0 }));
   return frames.map((f, i) => {
     const near = [];
     for (let k = i - 1; k >= 0 && f.t - frames[k].t < 2.5; k--) near.push(frames[k].x);
@@ -15,6 +18,24 @@ function markerLevels(frames) {
     near.sort((a, b) => a - b);
     return f.x - (near[Math.floor(near.length * 0.3)] ?? 0);
   });
+}
+
+/** Where hitmarkers show up on screen, in patch pixels from the middle. Also where bullets really go. */
+function markerSpot(frames, shots) {
+  const seen = [];
+  let k = 0;
+  for (const f of frames) {
+    while (k + 1 < shots.length && shots[k + 1].t <= f.t) k++;
+    const d = shots.length ? f.t - shots[k].t : -1;
+    if (f.x > MARK_MIN && d >= 0 && d < 0.3) seen.push(f);
+  }
+  let best = { ox: 0, oy: 0, n: 0 }, top = 0;
+  for (const c of seen) {
+    const near = seen.filter((f) => Math.hypot((f.ox ?? 0) - (c.ox ?? 0), (f.oy ?? 0) - (c.oy ?? 0)) <= 2.3);
+    const w = near.reduce((a, f) => a + f.x, 0);
+    if (w > top) { top = w; best = { ox: med(near.map((f) => f.ox ?? 0)), oy: med(near.map((f) => f.oy ?? 0)), n: near.length }; }
+  }
+  return best;
 }
 
 function dedupe(ts, gap) {
@@ -41,45 +62,68 @@ function shotTimes(raw, threshold) {
   return { from: 'flash', list: dedupe(list, 0.07) };
 }
 
-const inside = (b, pad) => Math.abs(b.x) <= b.w / 2 + pad && Math.abs(b.y) <= b.h / 2 + pad;
+const inside = (b, pad = 0) => Math.abs(b.x) <= b.w / 2 + pad && Math.abs(b.y) <= b.h / 2 + pad;
+const PAD = 0.006; // about 6 pixels at 1080p, the width of the crosshair itself
 
 /** edits: Map of shot id -> 'hit' | 'miss' | 'gone', the player's own corrections. */
-export function report(raw, { game, threshold = 0.55, edits = {}, added = [] }) {
-  const { frames } = raw;
-  const levels = markerLevels(frames);
+export function report(input, { game, threshold = 0.55, edits = {}, added = [] }) {
+  let raw = input;
   const { from, list } = shotTimes(raw, threshold);
   const all = [...list.map((s) => ({ t: s.t })), ...added.map((t) => ({ t, added: true }))].sort((a, b) => a.t - b.t);
+
+  const spot = markerSpot(raw.frames, all), levels = markerLevels(raw.frames, spot);
+  // Hitmarkers give away the exact aiming point, so measure enemies from there.
+  if (spot.n >= 6) { const k = MARK_SIDE / MARK; raw = { ...raw, frames: raw.frames.map((f) => (f.target ? { ...f, target: { ...f.target, x: f.target.x - spot.ox * k, y: f.target.y - spot.oy * k } } : f)) }; }
+  const { frames } = raw;
 
   // Did this clip show hitmarkers at all? They must appear with shots, not at random.
   // A marker that is fading out is an old hit, so ask for a fair share of full brightness.
   const lit = levels.filter((v) => v > MARK_MIN).sort((a, b) => a - b);
   const markMin = Math.max(MARK_MIN, (lit[Math.floor(lit.length * 0.8)] ?? 0) * 0.35);
   const isUp = (i) => levels[i] > MARK_MIN;
-  let ups = 0, near = 0;
+  let ups = 0, near = 0, run = 0, longest = 0;
+  for (let i = 0; i < frames.length; i++) { run = isUp(i) ? run + 1 : 0; longest = Math.max(longest, run); }
   for (let i = 1; i < frames.length; i++) if (isUp(i) && !isUp(i - 1)) { ups++; if (all.some((s) => frames[i].t - s.t > -0.06 && frames[i].t - s.t < 0.35)) near++; }
-  const method = ups >= 2 && near / ups > 0.55 && (game.marker || near >= 4) ? 'marker' : 'aim';
+  const marks = (ups >= 2 || (longest >= 3 && game.marker)) && near / ups > 0.55 && (game.marker || near >= 4);
 
-  const shots = all.map((s, n) => {
+  const seen = all.map((s, n) => {
     const next = all[n + 1]?.t ?? 1e9;
-    let target = null, gapT = 0.13, mk = 0, before = 0, lead = 0;
+    let target = null, gapT = 0.13, mk = 0, before = 0, lead = 0, on = false, onT = 1, aimed = null;
     for (let i = 0; i < frames.length; i++) {
       const f = frames[i], d = f.t - s.t;
       if (f.target && Math.abs(d) < gapT) { gapT = Math.abs(d); target = f.target; }
+      // Sound and picture can be a frame or two apart, so accept the shot if either side lines up.
+      if (f.target && d > -0.075 && d < 0.055 && inside(f.target, PAD) && Math.abs(d) < onT) { on = true; onT = Math.abs(d); aimed = f.target; }
       if (d < 0 && d > -0.07) before = Math.max(0, levels[i]);
       if (d >= 0 && d < Math.min(0.24, next - s.t)) mk = Math.max(mk, levels[i]);
       if (Math.abs(d) < 0.12 && f.ok) lead += f.dx;
     }
+    const marked = marks && mk > (on ? markMin * 0.7 : markMin) && mk > before * 0.8;
+    return { ...s, target: aimed ?? target, on, lead, marked };
+  });
+
+  // A missing hitmarker only proves a miss if this clip shows them dependably. Check that against
+  // the shots where the crosshair was plainly on an enemy: most of those should have one.
+  const withMark = seen.filter((s) => s.marked), onEnemy = seen.filter((s) => s.on);
+  const steady = withMark.length >= 3 && (onEnemy.length >= 4 ? onEnemy.filter((s) => s.marked).length >= onEnemy.length * 0.45 : withMark.length >= seen.length * 0.15);
+  const method = steady ? 'marker' : withMark.length ? 'both' : 'aim';
+
+  const shots = seen.map((s) => {
     let verdict;
-    if (method === 'marker') verdict = mk > markMin && mk > before * 0.8 ? 'hit' : 'miss';
-    else verdict = target && inside(target, 0.006) ? 'hit' : 'miss';
+    if (s.marked) verdict = 'hit';
+    else if (steady) verdict = 'miss';
+    else if (s.on) verdict = 'hit';
+    else verdict = s.target ? 'miss' : 'unsure'; // never call a shot a miss just because the enemy was not seen
     const id = s.t.toFixed(2);
     const made = verdict;
     if (edits[id]) verdict = edits[id];
-    return { id, t: s.t, verdict, edited: !!edits[id] && edits[id] !== made, added: !!s.added, target, lead };
+    return { id, t: s.t, verdict, edited: !!edits[id] && edits[id] !== made, added: !!s.added, target: s.target, on: s.on, lead: s.lead };
   }).filter((s) => s.verdict !== 'gone');
 
   const hits = shots.filter((s) => s.verdict === 'hit').length;
-  const accuracy = pct(hits, shots.length);
+  const unsure = shots.filter((s) => s.verdict === 'unsure').length, judged = shots.length - unsure;
+  // A percentage from a handful of shots would mislead, so hold it back until enough are judged.
+  const accuracy = judged >= Math.min(3, shots.length) && judged >= shots.length * 0.4 ? pct(hits, judged) : null;
 
   // Bursts: shots less than 0.3 s apart.
   const bursts = [];
@@ -95,19 +139,19 @@ export function report(raw, { game, threshold = 0.55, edits = {}, added = [] }) 
   ];
 
   // How far to trust the headline number.
-  const seen = shots.filter((s) => s.target).length / Math.max(1, shots.length);
   const doubts = [];
   if (from === 'sound' && raw.clarity < 0.6) doubts.push('Music, voices or other gunfire made some of your shots hard to pick out.');
   if (from === 'flash') doubts.push('This clip has no game sound, so shots were found from muzzle flashes only.');
-  if (method === 'aim' && !raw.detector) doubts.push('Enemy detection could not run in this browser, so hits could not be judged.');
-  else if (method === 'aim' && seen < 0.4) doubts.push('Enemies were hard to spot near many of your shots, so some hits may be marked as misses.');
-  else if (method === 'aim' && game.marker) doubts.push('No hitmarkers were found, so shots were judged by whether your crosshair was on an enemy.');
-  else if (method === 'aim') doubts.push('This game shows no hitmarkers, so a shot counts as a hit when your crosshair was on an enemy.');
+  if (method !== 'marker' && !raw.detector) doubts.push('Enemy detection could not load in this browser. Try Chrome or Edge, or mark the shots yourself below.');
+  else if (unsure) doubts.push(`${unsure} ${unsure === 1 ? 'shot' : 'shots'} couldn’t be judged because no enemy or hitmarker was visible. ${unsure === 1 ? 'It is' : 'They are'} left out of the percentage.`);
+  if (method === 'both' && raw.detector) doubts.push('Hitmarkers were hard to read here, so a shot also counts as a hit when your crosshair was on an enemy.');
+  if (method === 'aim' && raw.detector) doubts.push(game.marker ? 'No hitmarkers were found, so a shot counts as a hit when your crosshair was on an enemy.' : 'This game shows no hitmarkers, so a shot counts as a hit when your crosshair was on an enemy.');
+  if (judged >= 4 && !hits && method === 'aim') doubts.unshift('Zero hits is unusual. If your crosshair isn’t in the middle of the picture, mark where it is above and measure again.');
   if (shots.length && shots.length < 8) doubts.push('Only a few shots were found. A longer clip gives a steadier number.');
-  const trust = !shots.length ? 'none' : doubts.length === 0 ? 'high' : doubts.length === 1 && !(method === 'aim' && seen < 0.4) ? 'medium' : 'low';
+  const trust = !shots.length ? 'none' : doubts.length === 0 ? 'high' : unsure > shots.length * 0.4 || (judged >= 4 && !hits) || doubts.length > 2 || from === 'flash' ? 'low' : 'medium';
 
   const misses = missPattern(shots);
-  return { shots, hits, accuracy, from, method, metrics, bursts, doubts, trust, misses, tips: tips(metrics, misses, accuracy, bursts) };
+  return { shots, hits, judged, unsure, accuracy, from, method, metrics, bursts, doubts, trust, misses, tips: tips(metrics, misses, accuracy, bursts) };
 }
 
 const blank = (id, name, need) => ({ id, name, score: null, value: null, need });
@@ -119,7 +163,7 @@ function tracking(frames, shots) {
   for (const f of frames) {
     if (!f.target || !shots.some((s) => f.t - s.t > -0.6 && f.t - s.t < 0.6)) continue;
     n++;
-    if (inside(f.target, 0.008)) on++; else times.push(f.t);
+    if (inside(f.target, PAD)) on++; else times.push(f.t);
   }
   if (n < 8) return blank('tracking', name, need);
   const v = pct(on, n);
@@ -184,7 +228,7 @@ function steadiness(frames, shots) {
 
 function spray(bursts) {
   const name = 'Spray control', need = 'Needs a few sprays of five shots or more.';
-  const long = bursts.filter((b) => b.length >= 5);
+  const long = bursts.map((b) => b.filter((s) => s.verdict !== 'unsure')).filter((b) => b.length >= 5);
   const early = long.flatMap((b) => b.slice(0, 3)), late = long.flatMap((b) => b.slice(3));
   if (late.length < 5) return blank('spray', name, need);
   const h = (a) => (100 * a.filter((s) => s.verdict === 'hit').length) / a.length;

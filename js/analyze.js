@@ -1,42 +1,79 @@
-// Plays the clip once and records raw measurements. Nothing leaves the browser.
+// Plays the clip once and measures every frame. Nothing leaves the browser.
+// The page only copies small pictures out of the clip; workers do the thinking. Frames wait in
+// a short queue, so none are skipped on a slow device: the clip simply pauses until it catches up.
 import { toMono, findOnsets, rateOnsets, clarity } from './audio.js';
-import { MOTION_W, MOTION_H, MARK, toGray, aimMotion, hitmarker, digitMask, maskChange } from './vision.js';
+import { MOTION_W, MOTION_H, MARK, MARK_SIDE } from './vision.js';
+import { solve } from './track.js';
 
-const ZOOM = 0.36; // side of the close-up around the crosshair, in screen heights
-const WIDE = 0.64;
+const ZOOM = 0.38, WIDE = 0.72; // side of the two looks around the crosshair, in screen heights
 const DET = 320;
-const STEP = 1 / 24; // aim to look at this many frames per second of clip
+const STEP = 1 / 30;
+const AHEAD = 7; // the picture on screen runs this many frames late, so its box is already settled
 
-const url = (p) => new URL(p, import.meta.url).href;
-let detectorPromise;
+const here = import.meta.url;
+const cores = navigator.hardwareConcurrency || 4;
+const small = matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory ?? 8) <= 3;
 
-/** Loads the person detector once. Resolves to null where it cannot run. */
-export function loadDetector() {
-  detectorPromise ??= (async () => {
-    try {
-      const { ObjectDetector } = await import('../vendor/vision_bundle.mjs');
-      return await ObjectDetector.createFromOptions(
-        { wasmLoaderPath: url('../vendor/vision_wasm_internal.js'), wasmBinaryPath: url('../vendor/vision_wasm_internal.wasm') },
-        { baseOptions: { modelAssetPath: url('../models/efficientdet_lite0.tflite'), delegate: 'CPU' }, runningMode: 'IMAGE', scoreThreshold: 0.16, maxResults: 6, categoryAllowlist: ['person'] },
-      );
-    } catch (e) {
-      console.warn('Enemy detector unavailable', e);
-      return null;
-    }
-  })();
-  return detectorPromise;
+/* ---------- workers ---------- */
+function start(url, opts) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(new URL(url, here), opts), late = setTimeout(() => { w.terminate(); reject(new Error('Worker took too long')); }, 45000);
+    w.onmessage = ({ data }) => { clearTimeout(late); data.ready ? resolve(w) : (w.terminate(), reject(new Error(data.failed))); };
+    w.onerror = (e) => { clearTimeout(late); w.terminate(); reject(new Error(e.message || 'Worker was blocked')); };
+  });
+}
+const addScript = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = new URL(src, here).href; s.onload = ok; s.onerror = () => no(new Error(`Could not load ${src}`)); document.head.append(s); });
+
+function pool(workers) {
+  const calls = new Map();
+  let id = 0;
+  const load = workers.map(() => 0);
+  workers.forEach((w, i) => { w.onmessage = ({ data }) => { load[i]--; calls.get(data.id)?.(data); calls.delete(data.id); }; });
+  return (msg) => new Promise((resolve) => {
+    const i = load.indexOf(Math.min(...load));
+    load[i]++;
+    calls.set(++id, resolve);
+    workers[i].postMessage({ ...msg, id }, Object.values(msg).filter((v) => typeof ImageBitmap === 'function' && v instanceof ImageBitmap));
+  });
 }
 
-async function readAudio(blob, start, end) {
+let finderPromise, signalPromise;
+/** Loads the person finder once. Resolves to null only where it truly cannot run. */
+export function loadDetector() {
+  finderPromise ??= (async () => {
+    try {
+      const first = await start('detect-worker.js');
+      const more = small || cores < 4 ? [] : await Promise.allSettled([start('detect-worker.js'), ...(cores >= 10 ? [start('detect-worker.js')] : [])]);
+      return pool([first, ...more.filter((r) => r.status === 'fulfilled').map((r) => r.value)]);
+    } catch (e) { console.warn('Background worker unavailable, using the page instead:', e.message); }
+    try {
+      self.exports = {}; self.module = { exports: self.exports };
+      await addScript('../vendor/vision_bundle.js');
+      const vision = self.module.exports;
+      delete self.exports; delete self.module;
+      await addScript('detect-core.js');
+      const find = await self.makePersonFinder(here, vision);
+      return async (d) => { const boxes = find(d.zoom, d.zoomCrop, d.wide, d.wideCrop, d.third); d.zoom.close?.(); d.wide?.close?.(); return { boxes }; };
+    } catch (e) { console.warn('Enemy finder unavailable:', e.message); return null; }
+  })();
+  return finderPromise;
+}
+function loadSignals() {
+  signalPromise ??= start('signals-worker.js', { type: 'module' }).then((w) => { const call = pool([w]); return () => async (m) => (await call(m)).f; })
+    .catch(async () => { const { makeSignals } = await import('./signals.js'); return () => { const read = makeSignals(); return async (m) => read(m); }; });
+  return signalPromise;
+}
+
+/* ---------- sound ---------- */
+async function readAudio(blob, from, to) {
   try {
     const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     const buf = await new Ctx(1, 1, 44100).decodeAudioData(await blob.arrayBuffer());
-    const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c).subarray(Math.floor(start * buf.sampleRate), Math.ceil(end * buf.sampleRate)));
-    const x = toMono(chans);
+    const x = toMono(Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c).subarray(Math.floor(from * buf.sampleRate), Math.ceil(to * buf.sampleRate))));
     let peak = 0;
     for (let i = 0; i < x.length; i += 7) peak = Math.max(peak, Math.abs(x[i]));
     if (peak < 0.004) return { onsets: [], state: 'silent', clarity: 0 };
-    const onsets = rateOnsets(findOnsets(x, buf.sampleRate)).map((o) => ({ t: o.t + start, p: o.p, rise: o.rise }));
+    const onsets = rateOnsets(findOnsets(x, buf.sampleRate)).map((o) => ({ t: o.t + from, p: o.p, rise: o.rise }));
     return { onsets, state: 'ok', clarity: clarity(onsets) };
   } catch (e) {
     console.warn('No readable sound', e);
@@ -44,170 +81,199 @@ async function readAudio(blob, start, end) {
   }
 }
 
-const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-const once = (el, ev) => new Promise((res, rej) => { el.addEventListener(ev, res, { once: true }); el.addEventListener('error', rej, { once: true }); });
+/* ---------- the picture inside the clip ---------- */
+/** Finds black bars around the game, so the crosshair is looked for in the right place. */
+export async function findPicture(video) {
+  const W = 192, H = Math.max(2, Math.round((W * video.videoHeight) / video.videoWidth));
+  const g = Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d', { willReadFrequently: true });
+  const rows = new Float32Array(H), cols = new Float32Array(W);
+  for (const u of [0.15, 0.4, 0.65, 0.85]) {
+    await seek(video, video.duration * u);
+    g.drawImage(video, 0, 0, W, H);
+    const d = g.getImageData(0, 0, W, H).data;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4, v = Math.max(d[i], d[i + 1], d[i + 2]) > 26 ? 1 : 0;
+      rows[y] += v / W / 4; cols[x] += v / H / 4;
+    }
+  }
+  await seek(video, 0);
+  const span = (a) => { let p = 0, q = a.length - 1; while (p < q && a[p] < 0.02) p++; while (q > p && a[q] < 0.02) q--; return [p / a.length, (q + 1) / a.length]; };
+  const [x0, x1] = span(cols), [y0, y1] = span(rows);
+  const r = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  // A dark scene is not a black bar: real bars come in matching pairs and leave most of the picture.
+  const pair = (a, b) => Math.abs(a - b) < 0.03;
+  if (r.w < 0.3 || !pair(x0, 1 - x1)) { r.x = 0; r.w = 1; }
+  if (r.h < 0.25 || !pair(y0, 1 - y1)) { r.y = 0; r.h = 1; }
+  return r;
+}
+export function seek(video, t) {
+  return new Promise((ok) => {
+    if (Math.abs(video.currentTime - t) < 0.005 && video.readyState >= 2) return ok();
+    video.addEventListener('seeked', ok, { once: true });
+    video.currentTime = t;
+  });
+}
 
+/* ---------- the measuring run ---------- */
 /**
- * @param {HTMLVideoElement} video loaded clip
- * @param {Blob} blob the same clip, for its sound
- * @param {{start:number,end:number,view:'first'|'third',ammoBox?:{x,y,w,h},signal?:AbortSignal}} opt
- * @param {(p:{stage:string,done:number,frame?:object,shots?:number})=>void} onProgress
+ * opt: { start, end, view: 'first'|'third', rect, aim:{x,y}, ammoBox, signal, screen:<canvas> }
+ * rect and aim are fractions of the video. onStage(text), onShow({done, box, frame, shotsHeard, onTarget})
  */
-export async function analyze(video, blob, opt, onProgress) {
-  const { start, end, signal } = opt;
+export async function analyze(video, blob, opt, { onStage, onShow }) {
+  const { start: from, end: to, signal } = opt;
   const stop = () => { if (signal?.aborted) throw new DOMException('Stopped', 'AbortError'); };
-  onProgress({ stage: 'Listening for gunshots', done: 0 });
-  const [sound, detector] = await Promise.all([readAudio(blob, start, end), loadDetector()]);
+  onStage('Listening for gunshots');
+  const [sound, find, newSignals] = await Promise.all([readAudio(blob, from, to), loadDetector(), loadSignals()]);
   stop();
+  const read = newSignals();
 
-  const W = video.videoWidth, H = video.videoHeight;
-  const motion = canvas(MOTION_W, MOTION_H).getContext('2d', { willReadFrequently: true });
-  const mark = canvas(MARK, MARK).getContext('2d', { willReadFrequently: true });
-  const det = canvas(DET, DET);
-  const detCtx = det.getContext('2d', { alpha: false });
-  const ammo = opt.ammoBox && canvas(64, 32).getContext('2d', { willReadFrequently: true });
+  const VW = video.videoWidth, VH = video.videoHeight;
+  const R = { x: opt.rect.x * VW, y: opt.rect.y * VH, w: opt.rect.w * VW, h: opt.rect.h * VH };
+  const H = R.h, ax = opt.aim.x * VW, ay = opt.aim.y * VH;
+  const third = opt.view === 'third';
   const likely = sound.onsets.filter((o) => o.p > 0.3).map((o) => o.t);
 
-  const frames = [];
-  let prev = null, lastDet = -1, lastSeen = -9, mask = null, wideTurn = false;
-  let cost = 0.012, detCost = 0.07, lock = null;
-
-  // Weak detections only count next to an enemy that was already seen a moment ago.
-  const believable = (b, t) => b.s >= 0.34 || (lock && t - lock.t < 0.4 && Math.hypot(b.x - lock.x, b.y - lock.y) < 0.07 && b.h < lock.h * 1.6 && b.h > lock.h * 0.5);
-
-  const look = (crop, t) => {
-    const S = crop * H, t0 = performance.now();
-    detCtx.drawImage(video, W / 2 - S / 2, H / 2 - S / 2, S, S, 0, 0, DET, DET);
-    const found = detector.detect(det).detections;
-    detCost += ((performance.now() - t0) / 1000 - detCost) * 0.2;
-    const out = [];
-    for (const f of found) {
-      const b = f.boundingBox, k = crop / DET;
-      const x0 = b.originX, y0 = b.originY, x1 = x0 + b.width, y1 = y0 + b.height;
-      const box = { x: (x0 + x1) / 2 * k - crop / 2, y: (y0 + y1) / 2 * k - crop / 2, w: b.width * k, h: b.height * k, s: f.categories[0].score };
-      const right = x1 > DET - 6, bottom = y1 > DET - 6, left = x0 < 6;
-      // The player's own arms and gun reach in from the bottom corners.
-      if (bottom && (right || left) && (box.y > 0.02 || b.height > DET * 0.6)) continue;
-      if (right && box.y > crop * 0.16) continue;
-      if (y0 < 6 && (right || left) && b.height > DET * 0.45) continue; // a wall edge, not a person
-      if (b.width > DET * 0.75 || box.w > box.h * 1.7) continue;
-      // In third-person games the player's own character stands just left of or under the crosshair.
-      if (opt.view === 'third' && b.height > DET * 0.42 && (left || bottom)) continue;
-      if (believable(box, t)) out.push(box);
-    }
-    return out;
+  // Reused boards for cutting pictures out of the clip.
+  const boards = {};
+  const cut = (name, w, h, x, y, sw, sh) => {
+    const offs = typeof OffscreenCanvas === 'function';
+    const b = boards[name] ??= (() => { const c = offs ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }); return { c, g: c.getContext('2d', { alpha: false }) }; })();
+    b.g.fillStyle = '#000';
+    if (x < 0 || y < 0 || x + sw > VW || y + sh > VH) b.g.fillRect(0, 0, w, h);
+    b.g.drawImage(video, x, y, sw, sh, 0, 0, w, h);
+    if (offs) return b.c.transferToImageBitmap();
+    const copy = Object.assign(document.createElement('canvas'), { width: w, height: h });
+    copy.getContext('2d').drawImage(b.c, 0, 0);
+    return copy;
   };
+  const square = (name, size, side) => cut(name, size, size, ax - (side * H) / 2, ay - (side * H) / 2, side * H, side * H);
 
-  const measure = (t) => {
-    const t0 = performance.now();
-    motion.drawImage(video, 0, 0, MOTION_W, MOTION_H);
-    const rgba = motion.getImageData(0, 0, MOTION_W, MOTION_H).data;
-    const gray = toGray(rgba);
-    let flash = 0;
-    for (let y = 34; y < 58; y++) for (let x = 62; x < 104; x++) flash += gray[y * MOTION_W + x];
-    const f = { t, dx: 0, dy: 0, ok: false, cut: false, flash: flash / (24 * 42), x: 0, looked: false, target: null };
-    if (prev && t - frames.at(-1).t < 0.2) Object.assign(f, aimMotion(prev, gray));
-    if (lock && f.ok) { lock.x -= f.dx; lock.y -= f.dy; }
-    prev = gray;
+  const showW = Math.min(960, VW), showH = Math.round((showW * VH) / VW);
+  opt.screen.width = showW; opt.screen.height = showH;
+  const screen = opt.screen.getContext('2d', { alpha: false });
 
-    const S = 0.11 * H;
-    mark.drawImage(video, W / 2 - S / 2, H / 2 - S / 2, S, S, 0, 0, MARK, MARK);
-    f.x = hitmarker(mark.getImageData(0, 0, MARK, MARK).data);
+  const frames = []; // in order; .done once every measurement is in
+  let waiting = 0, looks = 0, lastLook = -9, lastSeen = -9;
 
-    if (ammo) {
-      const b = opt.ammoBox;
-      ammo.drawImage(video, b.x * W, b.y * H, b.w * W, b.h * H, 0, 0, 64, 32);
-      const m = digitMask(ammo.getImageData(0, 0, 64, 32).data);
-      if (m.fill_ > 0.02 && m.fill_ < 0.6) {
-        if (mask && maskChange(mask, m) > 0.3) f.ammo = true;
-        mask = m;
-      } else mask = null; // gun put away or menu open
-    }
-    cost += ((performance.now() - t0) / 1000 - cost) * 0.1;
-
-    const nearShot = likely.some((s) => Math.abs(s - t) < 0.07);
-    if (detector && (nearShot || t - lastDet >= 0.09)) {
-      f.looked = true;
-      lastDet = t;
-      let seen = look(ZOOM, t);
-      if (!seen.length && (nearShot || t - lastSeen > 0.25)) {
-        wideTurn = !wideTurn;
-        if (wideTurn || nearShot) seen = look(WIDE, t);
-      }
-      if (seen.length) {
-        lastSeen = t;
-        // Follow whoever is closest to the crosshair, measured from the edge of their body.
-        const gap = (b) => Math.hypot(Math.max(0, Math.abs(b.x) - b.w / 2), Math.max(0, Math.abs(b.y) - b.h / 2)) + Math.hypot(b.x, b.y) * 0.05;
-        f.target = seen.sort((a, b) => gap(a) - gap(b))[0];
-        lock = { ...f.target, t };
-      }
-    }
+  const grab = (t) => {
+    const f = { t, dets: null, looked: false, done: false, pic: cut('show', showW, showH, 0, 0, VW, VH) };
     frames.push(f);
-    return f;
+    waiting++;
+    const jobs = [read({
+      t,
+      view: cut('view', MOTION_W, MOTION_H, R.x, R.y, R.w, R.h),
+      mark: square('mark', MARK, MARK_SIDE),
+      ammo: opt.ammoBox ? cut('ammo', 64, 32, opt.ammoBox.x * VW, opt.ammoBox.y * VH, opt.ammoBox.w * VW, opt.ammoBox.h * VH) : undefined,
+    }).then((m) => Object.assign(f, m))];
+    const busy = likely.some((s) => t - s > -0.35 && t - s < 0.3);
+    if (find && (busy || t - lastSeen < 0.3 || t - lastLook > 0.08)) {
+      lastLook = t; f.looked = true;
+      const wide = ++looks % 3 === 0 || t - lastSeen > 0.2;
+      jobs.push(find({ zoom: square('zoom', DET, ZOOM), zoomCrop: ZOOM, wide: wide ? square('wide', DET, WIDE) : undefined, wideCrop: WIDE, third })
+        .then((r) => { f.dets = r.boxes; if (r.boxes.some((b) => b.s > 0.3)) lastSeen = Math.max(lastSeen, t); }));
+    }
+    Promise.all(jobs).then(() => { f.done = true; waiting--; }, (e) => { console.warn(e); f.done = true; waiting--; });
   };
 
-  // Play the clip and measure frames as they are shown, slowing down if this device needs it.
   video.muted = true;
   video.pause();
-  if (Math.abs(video.currentTime - start) > 0.01) { video.currentTime = start; await once(video, 'seeked'); }
+  await seek(video, from);
   stop();
-  const pace = (t) => {
-    const busy = likely.some((s) => s - t > -0.2 && s - t < 0.35);
-    return Math.max(0.1, Math.min(2, 0.75 / (cost / STEP + (detector ? detCost * (busy ? 26 : 12) : 0))));
-  };
-  video.playbackRate = pace(start);
+  onStage('Watching your aim');
 
   await new Promise((resolve, reject) => {
-    let settled = false, last = -1, watchdog, tick = 0;
+    let over = false, last = -1, ended = false, idle = 0, before = -1;
+    let shown = -1, solved = 0, boxes = [], settled = 0, clock = null, lastTick = 0, rate = 0.8;
+    let box = null, fade = 0, on = 0, faced = 0, paused = false;
+    const limit = small ? 8 : 16;
+
     const finish = (err) => {
-      if (settled) return;
-      settled = true;
-      clearInterval(watchdog);
-      video.pause();
-      video.playbackRate = 1;
+      if (over) return;
+      over = true;
+      clearInterval(guard);
+      video.pause(); video.playbackRate = 1;
+      video.removeEventListener('ended', atEnd);
+      for (const f of frames) { f.pic?.close?.(); f.pic = null; }
       err ? reject(err) : resolve();
     };
-    const handle = (t) => {
-      if (settled) return;
+    const atEnd = () => { ended = true; };
+    video.addEventListener('ended', atEnd);
+    signal?.addEventListener('abort', () => finish(new DOMException('Stopped', 'AbortError')), { once: true });
+
+    const next = () => (video.requestVideoFrameCallback ? video.requestVideoFrameCallback((_, m) => take(m.mediaTime)) : requestAnimationFrame(() => take(video.currentTime)));
+    const take = (t) => {
+      if (over || ended) return;
       try {
-        stop();
-        if (t >= end) return finish();
-        if (t >= start && t - last > STEP * 0.7) {
-          last = t;
-          const f = measure(t);
-          onProgress({ stage: 'Watching your aim', done: (t - start) / (end - start), frame: f });
-          if (++tick % 3 === 0) { const r = pace(t); if (Math.abs(r / video.playbackRate - 1) > 0.15) video.playbackRate = r; }
-        }
+        if (t >= to) { ended = true; video.pause(); return; }
+        if (t >= from - 0.001 && t - last > STEP * 0.75) { last = t; grab(t); }
+        // Too much waiting: hold the clip here until the workers catch up.
+        if (waiting > limit) { paused = true; video.pause(); }
         next();
       } catch (e) { finish(e); }
     };
-    const next = () => (video.requestVideoFrameCallback
-      ? video.requestVideoFrameCallback((_, m) => handle(m.mediaTime))
-      : requestAnimationFrame(() => handle(video.currentTime)));
-    video.addEventListener('ended', () => finish(), { once: true });
-    signal?.addEventListener('abort', () => finish(new DOMException('Stopped', 'AbortError')), { once: true });
-    // Browsers pause hidden tabs; carry on when the player comes back.
-    watchdog = setInterval(() => { if (!settled && video.paused && !video.ended && !document.hidden) video.play().catch(() => {}); }, 700);
+
+    const paint = (now) => {
+      if (over) return;
+      const dt = Math.min(0.1, (now - lastTick) / 1000 || 0);
+      lastTick = now;
+      while (settled < frames.length && frames[settled].done) settled++;
+      if (paused && waiting < limit * 0.4 && !ended) { paused = false; video.play().catch(() => {}); }
+
+      // Settle the boxes for the newest stretch of clip.
+      if (settled - solved >= 4 || (ended && settled > solved)) {
+        const a = Math.max(0, settled - 60), part = solve(frames.slice(a, settled), { third });
+        const keep = Math.max(a, shown);
+        part.forEach((b, i) => { if (a + i >= keep) boxes[a + i] = b; });
+        solved = settled;
+      }
+
+      // Play the picture back evenly, a few frames behind the measuring.
+      const ready = ended && !waiting ? frames.length - 1 : settled - AHEAD;
+      if (ready >= 0) {
+        clock ??= frames[0].t;
+        const spare = frames[ready].t - clock;
+        rate += (Math.max(0.05, Math.min(3, spare * 2.4)) - rate) * 0.06;
+        clock = Math.min(frames[ready].t, clock + dt * rate);
+        let i = Math.max(0, shown);
+        while (i < ready && frames[i + 1].t <= clock) { frames[i].pic?.close?.(); frames[i].pic = null; i++; }
+        const f = frames[i];
+        if (i !== shown || !f.drawn) {
+          if (i !== shown && boxes[i]) { faced++; if (Math.abs(boxes[i].x) <= boxes[i].w / 2 && Math.abs(boxes[i].y) <= boxes[i].h / 2) on++; }
+          shown = i; f.drawn = true;
+        }
+        if (f.pic) screen.drawImage(f.pic, 0, 0);
+        // Glide between frames, and fade in and out rather than blink.
+        const b = boxes[i];
+        fade = Math.max(0, Math.min(1, fade + (b ? dt * 9 : -dt * 6)));
+        if (b) {
+          const e = !box || box.id !== b.id ? 1 : 1 - Math.exp(-dt * 26);
+          box = { id: b.id, x: mix(box?.x, b.x, e), y: mix(box?.y, b.y, e), w: mix(box?.w, b.w, e), h: mix(box?.h, b.h, e) };
+        } else if (!fade) box = null;
+        onShow({ done: (f.t - from) / (to - from), t: f.t, box, fade, shots: likely.filter((s) => s <= f.t).length, pulse: likely.reduce((m, s) => (f.t >= s && f.t - s < 0.12 ? Math.max(m, 1 - (f.t - s) / 0.12) : m), 0), onTarget: faced > 5 ? on / faced : null });
+        if (ended && !waiting && shown === frames.length - 1) return finish();
+        if (ended && !waiting) rate = Math.max(rate, 2.5);
+      } else if (ended && !waiting) return finish();
+      requestAnimationFrame(paint);
+    };
+
+    // Browsers stop hidden tabs. Carry on when the player comes back, and never hang.
+    const guard = setInterval(() => {
+      if (document.hidden) return;
+      if (!paused && !ended && video.paused) video.play().catch(() => {});
+      idle = last === before && !ended && !paused ? idle + 1 : 0;
+      before = last;
+      if (idle > 24) { if (frames.length > 10) ended = true; else finish(new Error('The clip would not play')); }
+    }, 500);
+
+    video.playbackRate = small ? 0.7 : 1;
     next();
+    requestAnimationFrame(paint);
     video.play().catch(finish);
   });
 
-  bridge(frames);
-  return { frames, onsets: sound.onsets, sound: sound.state, clarity: sound.clarity, usedAmmo: !!ammo, detector: !!detector, start, end, aspect: W / H };
+  const boxes = solve(frames, { third });
+  frames.forEach((f, i) => { f.target = boxes[i]; if (!opt.keep) delete f.dets; delete f.pic; delete f.done; delete f.drawn; });
+  return { frames, onsets: sound.onsets, sound: sound.state, clarity: sound.clarity, usedAmmo: !!opt.ammoBox, detector: !!find, start: from, end: to };
 }
 
-/** Fill short gaps between two sightings of the same enemy. */
-function bridge(frames) {
-  let a = -1;
-  for (let i = 0; i < frames.length; i++) {
-    if (!frames[i].target) continue;
-    const p = frames[a]?.target, q = frames[i].target;
-    if (p && i - a > 1 && frames[i].t - frames[a].t < 0.45 && Math.hypot(p.x - q.x, p.y - q.y) < 0.2 && q.h / p.h < 1.8 && p.h / q.h < 1.8 && !frames.slice(a, i + 1).some((f) => f.cut)) {
-      for (let k = a + 1; k < i; k++) {
-        const u = (frames[k].t - frames[a].t) / (frames[i].t - frames[a].t), mix = (m) => p[m] + (q[m] - p[m]) * u;
-        frames[k].target = { x: mix('x'), y: mix('y'), w: mix('w'), h: mix('h'), s: 0, guess: true };
-      }
-    }
-    a = i;
-  }
-}
+const mix = (a, b, e) => (a === undefined ? b : a + (b - a) * e);

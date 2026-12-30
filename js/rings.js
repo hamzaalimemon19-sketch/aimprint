@@ -1,8 +1,7 @@
-// The background: target rings that ripple like a fingerprint.
+// The background: target rings bent like a fingerprint. Drawn once per window size, never per frame.
 export function startRings(canvas) {
   const g = canvas.getContext('2d');
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
-  let w = 0, h = 0, mx = 0, my = 0, tx = 0, ty = 0, last = 0, paused = false, raf = 0;
+  let w = 0, h = 0;
   // Wide screens split left and right. Phones split top and bottom behind the clip checker,
   // so words never sit across the join.
   const hero = document.querySelector('.hero');
@@ -15,7 +14,7 @@ export function startRings(canvas) {
     canvas.style.height = `${h}px`;
     canvas.width = w * d; canvas.height = h * d;
     g.setTransform(d, 0, 0, d, 0, 0);
-    draw(last);
+    draw(1);
   };
   function draw(t) {
     for (const dark of [false, true]) {
@@ -31,7 +30,7 @@ export function startRings(canvas) {
     }
   }
   function print(t, dark) {
-    const cx = w * 0.5 + mx * 26, cy = h * 0.42 + my * 20, R = Math.hypot(w, h);
+    const cx = w * 0.5, cy = h * 0.42, R = Math.hypot(w, h);
     const gap = Math.max(17, Math.min(26, w / 46)), n = Math.ceil((R * 0.95) / gap);
     for (let i = 1; i < n; i++) {
       const base = i * gap, wob = Math.min(1, i / 8), bold = i % 6 === 0;
@@ -53,23 +52,6 @@ export function startRings(canvas) {
     }
     g.setLineDash([]);
   }
-  const loop = (ms) => {
-    raf = 0;
-    if (paused || document.hidden || still.matches) return;
-    const t = ms / 1000;
-    if (t - last > 1 / 32) {
-      last = t;
-      mx += (tx - mx) * 0.05; my += (ty - my) * 0.05;
-      draw(t);
-    }
-    raf = requestAnimationFrame(loop);
-  };
-  const wake = () => { if (!raf) raf = requestAnimationFrame(loop); };
   new ResizeObserver(size).observe(hero);
   addEventListener('resize', size);
-  addEventListener('pointermove', (e) => { tx = e.clientX / w - 0.5; ty = e.clientY / h - 0.5; }, { passive: true });
-  document.addEventListener('visibilitychange', wake);
-  size(); wake();
-  // The clip check needs the processor to itself.
-  return { pause() { paused = true; }, resume() { paused = false; wake(); } };
 }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findOnsets, rateOnsets, pickShots } from '../js/audio.js';
 import { aimMotion, hitmarker, digitMask, maskChange, MARK, MOTION_W, MOTION_H } from '../js/vision.js';
+import { solve } from '../js/track.js';
 import { report } from '../js/score.js';
 import { gameById, GAMES } from '../js/games.js';
 
@@ -35,10 +36,16 @@ function patch(draw) {
 }
 test('sees X hitmarkers in white and red, not plus crosshairs or walls', () => {
   const X = (col) => patch((x, y) => (Math.abs(Math.abs(x) - Math.abs(y)) < 2 && Math.hypot(x, y) > 9 && Math.hypot(x, y) < 24 ? col : null));
-  assert.ok(hitmarker(X([255, 255, 255])) > 60);
-  assert.ok(hitmarker(X([230, 40, 40])) > 40);
-  assert.ok(hitmarker(patch((x, y) => (Math.min(Math.abs(x), Math.abs(y)) < 2 ? [255, 255, 255] : null))) < 10);
-  assert.ok(hitmarker(patch((x) => (x > 4 ? [250, 250, 250] : null))) < 10);
+  assert.ok(hitmarker(X([255, 255, 255])).v > 60);
+  assert.ok(hitmarker(X([230, 40, 40])).v > 40);
+  assert.ok(hitmarker(patch((x, y) => (Math.min(Math.abs(x), Math.abs(y)) < 2 ? [255, 255, 255] : null))).v < 5);
+  assert.ok(hitmarker(patch((x) => (x > 4 ? [250, 250, 250] : null))).v < 5);
+});
+
+test('finds a hitmarker that sits away from the middle', () => {
+  const m = hitmarker(patch((x, y) => { x += 7; y += 4; return Math.abs(Math.abs(x) - Math.abs(y)) < 1.5 && Math.hypot(x, y) > 8 && Math.hypot(x, y) < 20 ? [255, 240, 230] : null; }));
+  assert.ok(m.v > 60);
+  assert.ok(Math.abs(m.ox + 7) <= 1 && Math.abs(m.oy + 4) <= 1);
 });
 
 test('measures which way the aim moved', () => {
@@ -91,4 +98,35 @@ test('the demo clip is read within five points of its true accuracy', async () =
   const truth = (await load('./demo-truth.json')).shots, rep = report(await load('./demo-raw.json'), { game: { marker: true } });
   assert.equal(rep.shots.length, truth.length);
   assert.ok(Math.abs(rep.accuracy - (100 * truth.filter((s) => s.hit).length) / truth.length) <= 5);
+});
+
+const quick = (n, make) => ({ frames: Array.from({ length: n }, (_, i) => ({ t: i / 30, dx: 0, dy: 0, ok: true, flash: 0, x: 0, target: null, ...make(i / 30) })), sound: 'ok', clarity: 1, detector: true, usedAmmo: false, start: 0, end: n / 30 });
+const every = (n) => Array.from({ length: n }, (_, i) => ({ t: 1 + i * 0.3, p: 0.95 }));
+
+test('shots with nothing to judge them by are left out, never counted as misses', () => {
+  const r = report({ ...quick(200, () => ({})), onsets: every(10) }, { game: { marker: true } });
+  assert.equal(r.shots.length, 10);
+  assert.equal(r.accuracy, null);
+  assert.ok(r.shots.every((s) => s.verdict === 'unsure'));
+  const id = Object.fromEntries(r.shots.map((s) => [s.id, 'hit']));
+  assert.equal(report({ ...quick(200, () => ({})), onsets: every(10) }, { game: { marker: true }, edits: id }).accuracy, 100);
+});
+
+test('a couple of stray marks do not turn shots on the enemy into misses', () => {
+  const flash = (t) => (Math.abs(t - 1.05) < 0.03 || Math.abs(t - 1.35) < 0.03 ? 60 : 0);
+  const r = report({ ...quick(200, (t) => ({ x: flash(t), target: { x: 0, y: 0, w: 0.05, h: 0.12 } })), onsets: every(12) }, { game: { marker: true } });
+  assert.equal(r.accuracy, 100);
+});
+
+test('the enemy box is steadier than what the detector reports', () => {
+  let n = 7;
+  const rnd = () => { n = (n * 16807) % 2147483647; return n / 2147483647 - 0.5; };
+  const path = (i) => 0.1 * Math.sin(i / 20);
+  const frames = Array.from({ length: 120 }, (_, i) => ({ t: i / 30, dx: 0, dy: 0, ok: true, dets: i % 9 === 4 ? [] : [{ x: path(i) + rnd() * 0.02, y: rnd() * 0.02, w: 0.05 + rnd() * 0.02, h: 0.14 + rnd() * 0.03, s: 0.6 + rnd() * 0.4 }] }));
+  const out = solve(frames);
+  assert.ok(out.every(Boolean), 'no blinking');
+  const shake = (a) => a.slice(1, -1).reduce((s, _, i) => s + Math.abs(a[i + 2] - 2 * a[i + 1] + a[i]), 0) / (a.length - 2);
+  const raw = frames.filter((f) => f.dets.length).map((f) => f.dets[0].x);
+  assert.ok(shake(out.map((b) => b.x)) < shake(raw) / 4);
+  assert.ok(out.every((b, i) => Math.abs(b.x - path(i)) < 0.012), 'does not lag behind');
 });

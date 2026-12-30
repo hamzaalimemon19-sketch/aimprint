@@ -2,7 +2,8 @@
 
 export const MOTION_W = 128;
 export const MOTION_H = 72;
-export const MARK = 72; // side of the square patch checked for hitmarkers
+export const MARK = 96; // side of the square patch checked for hitmarkers
+export const MARK_SIDE = 0.11; // and its size on screen, in screen heights
 
 export function toGray(rgba, out = new Uint8Array(rgba.length / 4)) {
   for (let i = 0, k = 0; i < out.length; i++, k += 4) out[i] = (rgba[k] * 77 + rgba[k + 1] * 150 + rgba[k + 2] * 29) >> 8;
@@ -57,41 +58,60 @@ export function aimMotion(prev, cur) {
   return { dx: -(fx + sx) / h, dy: -(fy + sy) / h, ok: best < 26 && best < mean * 0.8, cut: best > 34 };
 }
 
-const ARMS = [45, 135, 225, 315].map((d) => (d * Math.PI) / 180);
 
 /**
- * Strength of an X-shaped hitmarker around the crosshair, 0..255.
- * Four diagonal arms must all stand out from what is beside them and share one colour.
+ * The strongest X-shaped hitmarker near the crosshair: { v: 0..255, ox, oy }.
+ * Four diagonal arms must stand out from what is beside them along their whole length, sit
+ * evenly around one point and share a colour. That point is searched for, because recordings
+ * and sights often put the crosshair a few pixels away from the middle; ox, oy say how far.
  */
+const REACH = 9, HALF = 3, SIDE = 4;
 export function hitmarker(rgba, n = MARK) {
-  const c = (n - 1) / 2;
-  const at = (r, ang, o) => {
-    const x = Math.round(c + r * Math.cos(ang)), y = Math.round(c + r * Math.sin(ang)), i = (y * n + x) * 4;
-    o[0] += rgba[i]; o[1] += rgba[i + 1]; o[2] += rgba[i + 2];
-  };
-  const R0 = 9, R1 = Math.floor(c) - 1, L = 5;
-  let best = 0;
-  for (let r0 = R0; r0 + L <= R1; r0 += 2) {
-    let weakest = 1e9;
-    const cols = [];
-    for (const ang of ARMS) {
-      const arm = [0, 0, 0], side1 = [0, 0, 0], side2 = [0, 0, 0];
-      for (let r = r0; r < r0 + L; r++) {
-        at(r, ang, arm);
-        // Far enough to clear the arm, never far enough to touch a plus-shaped crosshair.
-        const off = Math.max(0.22, 4 / r);
-        at(r, ang - off, side1);
-        at(r, ang + off, side2);
+  const lo = SIDE + HALF, hi = n - lo;
+  const fall = new Float32Array(n * n), rise = new Float32Array(n * n); // lines running \ and /
+  const lum = (i) => Math.max(rgba[i], rgba[i + 1], rgba[i + 2]), low = (i) => Math.min(rgba[i], rgba[i + 1], rgba[i + 2]);
+  const line = (x, y, sy) => {
+    // Thinnest contrast along the arm, in three steps, against both sides.
+    let weak = 255;
+    for (let u = -HALF + 1; u < HALF; u += 2) {
+      const i = ((y + u * sy) * n + x + u) * 4;
+      for (const o of [-SIDE + 1, SIDE - 1]) {
+        const q = ((y + u * sy - o * sy) * n + x + u + o) * 4;
+        // Hitmarkers are brighter or more colourful than what is behind them, never plain darker.
+        const a = lum(i), b = lum(q);
+        if (!(a > b + 4 || a - low(i) > b - low(q) + 25)) return 0;
+        const d = Math.hypot(rgba[i] - rgba[q], rgba[i + 1] - rgba[q + 1], rgba[i + 2] - rgba[q + 2]) / 1.732;
+        if (d < weak) { weak = d; if (weak < 8) return 0; }
       }
-      for (const v of [arm, side1, side2]) for (let k = 0; k < 3; k++) v[k] /= L;
-      const d = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / 1.732;
-      weakest = Math.min(weakest, d(arm, side1), d(arm, side2));
-      cols.push(arm);
     }
-    if (weakest <= best) continue;
-    let spread = 0;
-    for (let k = 0; k < 3; k++) { const v = cols.map((q) => q[k]); spread = Math.max(spread, Math.max(...v) - Math.min(...v)); }
-    best = Math.max(best, weakest * Math.max(0, 1 - spread / 130));
+    return weak;
+  };
+  for (let y = lo; y < hi; y++) for (let x = lo; x < hi; x++) { fall[y * n + x] = line(x, y, 1); rise[y * n + x] = line(x, y, -1); }
+
+  // The true middle rarely falls on a whole pixel, so let each arm slip sideways by one.
+  const slack = (m) => {
+    const at = new Int32Array(m.length), v = new Float32Array(m.length);
+    for (let i = 1; i < m.length - 1; i++) { let q = i; if (m[i - 1] > m[q]) q = i - 1; if (m[i + 1] > m[q]) q = i + 1; at[i] = q * 4; v[i] = m[q]; }
+    return { at, v };
+  };
+  const F = slack(fall), R = slack(rise);
+
+  const best = { v: 0, ox: 0, oy: 0 }, c = n >> 1;
+  for (let oy = -REACH; oy <= REACH; oy++) for (let ox = -REACH; ox <= REACH; ox++) {
+    const near = 1 - 0.012 * Math.hypot(ox, oy);
+    for (let k = 5; k < c - lo - REACH; k++) {
+      const y0 = (c + oy - k) * n, y1 = (c + oy + k) * n, x0 = c + ox - k, x1 = c + ox + k;
+      const a = F.v[y0 + x0], b = F.v[y1 + x1], d = R.v[y0 + x1], e = R.v[y1 + x0];
+      const least = Math.min(a, b, d, e);
+      // One arm may be hidden by a health bar or a bright spot, but then the rest must be clear.
+      const w = Math.max(least, 0.4 * Math.min(Math.max(a, b), Math.max(d, e), Math.max(Math.min(a, b), Math.min(d, e)))) * near;
+      if (w <= best.v) continue;
+      const arms = [[a, F.at[y0 + x0]], [b, F.at[y1 + x1]], [d, R.at[y0 + x1]], [e, R.at[y1 + x0]]].filter((q) => q[0] > least || least > 0);
+      let spread = 0;
+      for (let ch = 0; ch < 3; ch++) { const q = arms.map((m) => rgba[m[1] + ch]); spread = Math.max(spread, Math.max(...q) - Math.min(...q)); }
+      const v = w * Math.max(0, 1 - spread / 150);
+      if (v > best.v) Object.assign(best, { v, ox, oy });
+    }
   }
   return best;
 }

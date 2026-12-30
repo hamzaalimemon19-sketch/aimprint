@@ -1,7 +1,8 @@
 import { GAMES, gameById } from './games.js';
-import { analyze, loadDetector } from './analyze.js';
+import { analyze, loadDetector, findPicture } from './analyze.js';
 import { report } from './score.js';
 import { startRings } from './rings.js';
+import { startEmbers } from './embers.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -13,8 +14,10 @@ const store = {
 };
 
 const video = $('video'), overlay = $('overlay');
-const rings = startRings($('rings'));
-const S = { game: gameById(store.get('aimprint.game', 'fortnite')), blob: null, url: null, isDemo: false, box: null, raw: null, rep: null, edits: {}, added: [], threshold: 0.55, sel: null, run: null, savedId: null };
+startRings($('rings'));
+const embers = startEmbers($('embers'));
+const WHOLE = { x: 0, y: 0, w: 1, h: 1 };
+const S = { game: gameById(store.get('aimprint.game', 'fortnite')), blob: null, url: null, isDemo: false, box: null, rect: WHOLE, aim: { x: 0.5, y: 0.5 }, raw: null, rep: null, edits: {}, added: [], threshold: 0.55, sel: null, run: null, savedId: null };
 
 // The demo clip is a first-person game with hitmarkers, whatever game is picked.
 const game = () => (S.isDemo ? { marker: true, view: 'first' } : S.game);
@@ -30,7 +33,11 @@ function drawGames() {
     return `${head}<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-id="${g.id}">${esc(g.name)}</button>`;
   }).join('') || '<p>No match. Pick “Any other shooter” and it will still work.</p><button type="button" role="radio" aria-checked="false" data-id="other">Any other shooter</button>';
   if (!$('gameList').querySelector('[tabindex="0"]')) $('gameList').querySelector('button')?.setAttribute('tabindex', '0');
-  $('picked').textContent = S.game.name;
+  const top = GAMES.slice(0, 4);
+  $('tiles').innerHTML = top.map((g) => `<button type="button" class="tile" aria-pressed="${g.id === S.game.id}" data-id="${g.id}">${esc(g.name)}<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 21l8 8 16-18"/></svg></button>`).join('');
+  const other = !top.includes(S.game);
+  $('more').textContent = other ? S.game.name : 'More games';
+  $('more').classList.toggle('on', other);
 }
 function pick(id, focus) {
   S.game = gameById(id);
@@ -40,8 +47,17 @@ function pick(id, focus) {
   if (focus) b?.focus();
   if (S.raw && !S.run) redraw();
 }
+function openMenu(open, back) {
+  $('menu').hidden = !open;
+  $('more').setAttribute('aria-expanded', open);
+  if (open) { $('search').value = ''; drawGames(); $('search').focus({ preventScroll: true }); } else if (back) $('more').focus();
+}
+$('more').addEventListener('click', () => openMenu($('menu').hidden));
+$('pick').addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('menu').hidden) openMenu(false, true); });
+addEventListener('pointerdown', (e) => { if (!$('menu').hidden && !e.target.closest('#menu,#more')) openMenu(false); });
+$('tiles').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { pick(b.dataset.id); $('tiles').querySelector(`[data-id="${b.dataset.id}"]`).focus(); } });
 $('search').addEventListener('input', drawGames);
-$('gameList').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pick(b.dataset.id, true); });
+$('gameList').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { pick(b.dataset.id); openMenu(false, true); } });
 $('gameList').addEventListener('keydown', (e) => {
   const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
   if (!step) return;
@@ -55,22 +71,24 @@ $('shelf').addEventListener('click', (e) => {
   if (!b) return;
   $('search').value = '';
   pick(b.dataset.id);
-  $('gameList').querySelector('[aria-checked=true]')?.scrollIntoView({ block: 'nearest' });
   $('check').scrollIntoView();
 });
 
 /* ---------- loading a clip ---------- */
 const fail = (msg) => { $('err').textContent = msg; $('err').hidden = !msg; };
 
+const AMMO = 'Music in the clip? Mark your ammo number', AIM = 'Crosshair not in the middle? Show me where';
+
 async function useClip(blob, isDemo = false) {
   S.run?.abort();
   fail('');
   if (S.url) URL.revokeObjectURL(S.url);
-  Object.assign(S, { blob, url: URL.createObjectURL(blob), isDemo, box: null, raw: null, rep: null, edits: {}, added: [], sel: null, savedId: null });
+  Object.assign(S, { blob, url: URL.createObjectURL(blob), isDemo, box: null, aimSet: false, rect: WHOLE, aim: { x: 0.5, y: 0.5 }, raw: null, rep: null, edits: {}, added: [], sel: null, savedId: null });
   $('results').hidden = true;
   $('ammoLayer').hidden = true;
   $('ammoBox').style.cssText = '';
-  $('ammoBtn').textContent = 'Music or voice chat in the clip? Mark your ammo counter';
+  $('aimLayer').hidden = true;
+  $('ammoBtn').textContent = AMMO; $('aimBtn').textContent = AIM;
   $('go').disabled = true;
   try {
     await new Promise((ok, no) => {
@@ -84,14 +102,16 @@ async function useClip(blob, isDemo = false) {
       await new Promise((ok) => { video.onseeked = ok; video.currentTime = 0; });
     }
     if (!video.videoWidth) throw new Error('format');
+    S.rect = await findPicture(video).catch(() => WHOLE);
+    S.aim = { x: S.rect.x + S.rect.w / 2, y: S.rect.y + S.rect.h / 2 };
   } catch {
-    $('viewer').hidden = true; $('drop').hidden = false; $('setup').hidden = true;
+    $('viewer').hidden = true; $('drop').hidden = false; $('setup').hidden = true; $('gets').hidden = false;
     fail('This browser can’t open that video. Try an MP4 file, or open this page in Chrome or Edge.');
     return false;
   } finally { video.onloadeddata = video.onerror = video.onseeked = null; }
   $('drop').hidden = true;
   $('viewer').hidden = false;
-  $('setup').hidden = false;
+  $('setup').hidden = false; $('gets').hidden = true;
   video.controls = true;
   $('from').max = Math.max(0, video.duration - 2).toFixed(1);
   $('from').value = 0;
@@ -129,10 +149,11 @@ $('demo').addEventListener('click', async () => {
 /* ---------- marking the ammo counter ---------- */
 $('ammoBtn').addEventListener('click', () => {
   video.pause();
+  if (!$('aimLayer').hidden) $('aimBtn').click();
   const open = $('ammoLayer').hidden;
   $('ammoLayer').hidden = !open;
   video.controls = !open;
-  $('ammoBtn').textContent = open ? 'Done marking' : S.box ? 'Ammo counter marked. Change it' : 'Music or voice chat in the clip? Mark your ammo counter';
+  $('ammoBtn').textContent = open ? 'Done marking' : S.box ? 'Ammo number marked. Change it' : AMMO;
   if (open && innerWidth <= 860) $('viewer').scrollIntoView({ block: 'center' });
 });
 {
@@ -149,6 +170,23 @@ $('ammoBtn').addEventListener('click', () => {
   });
   $('ammoLayer').addEventListener('pointerup', () => { a = null; });
 }
+$('aimBtn').addEventListener('click', () => {
+  video.pause();
+  if (!$('ammoLayer').hidden) $('ammoBtn').click();
+  const open = $('aimLayer').hidden;
+  $('aimLayer').hidden = !open;
+  video.controls = !open;
+  $('aimBtn').textContent = open ? 'Done' : S.aimSet ? 'Crosshair marked. Change it' : AIM;
+  open ? drawOverlay(null) : clearOverlay();
+  if (open && innerWidth <= 860) $('viewer').scrollIntoView({ block: 'center' });
+});
+$('aimLayer').addEventListener('pointerdown', (e) => {
+  const r = $('aimLayer').getBoundingClientRect(), p = picture();
+  const x = (e.clientX - r.left - p.x) / p.w, y = (e.clientY - r.top - p.y) / p.h;
+  if (x < 0.05 || x > 0.95 || y < 0.05 || y > 0.95) return;
+  S.aim = { x, y }; S.aimSet = true;
+  drawOverlay(null);
+});
 /** Where the picture sits inside the player, in CSS pixels. */
 function picture() {
   const W = video.clientWidth, H = video.clientHeight, k = Math.min(W / video.videoWidth, H / video.videoHeight);
@@ -158,20 +196,24 @@ function picture() {
 
 /* ---------- overlay on the clip ---------- */
 function clearOverlay() { overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height); }
-function drawOverlay(target, verdict) {
+function drawOverlay(target, verdict, { fade = 1, pulse = 0 } = {}) {
   const p = picture(), d = Math.min(2, devicePixelRatio || 1);
-  if (overlay.width !== Math.round(p.W * d)) { overlay.width = Math.round(p.W * d); overlay.height = Math.round(p.H * d); }
+  if (overlay.width !== Math.round(p.W * d) || overlay.height !== Math.round(p.H * d)) { overlay.width = Math.round(p.W * d); overlay.height = Math.round(p.H * d); }
   const g = overlay.getContext('2d');
   g.setTransform(d, 0, 0, d, 0, 0);
   g.clearRect(0, 0, p.W, p.H);
-  const cx = p.x + p.w / 2, cy = p.y + p.h / 2, col = verdict === 'miss' ? '#ff7a5c' : '#8fe0ff';
-  g.lineWidth = 2; g.strokeStyle = col;
-  g.beginPath(); g.arc(cx, cy, p.h * 0.05, 0, 7); g.stroke();
-  if (target) {
-    const x = cx + (target.x - target.w / 2) * p.h, y = cy + (target.y - target.h / 2) * p.h, w = target.w * p.h, h = target.h * p.h, c = Math.min(w, h) * 0.3;
-    g.lineWidth = 3; g.beginPath();
-    for (const [a, b, sx, sy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) { g.moveTo(a + c * sx, b); g.lineTo(a, b); g.lineTo(a, b + c * sy); }
-    g.stroke();
+  const H = p.h * S.rect.h, cx = p.x + p.w * S.aim.x, cy = p.y + p.h * S.aim.y;
+  const on = target && Math.abs(target.x) <= target.w / 2 && Math.abs(target.y) <= target.h / 2;
+  const col = verdict === 'miss' ? '#ff7a5c' : verdict || on || !target ? '#8fe0ff' : '#ffffff';
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  // A dark line under each bright one keeps it readable on any background.
+  const ink = (path, w, c) => { g.beginPath(); path(); g.lineWidth = w + 2.5; g.strokeStyle = '#0b0b0b99'; g.stroke(); g.lineWidth = w; g.strokeStyle = c; g.stroke(); };
+  ink(() => g.arc(cx, cy, H * (0.042 + pulse * 0.022), 0, 7), 2 + pulse * 2, pulse ? '#ee3f1f' : '#ffffff');
+  if (target && fade > 0) {
+    const w = Math.max(target.w * H, 12), h = Math.max(target.h * H, 18), x = cx + target.x * H - w / 2, y = cy + target.y * H - h / 2, c = Math.min(w, h) * 0.3;
+    g.globalAlpha = fade;
+    ink(() => { for (const [a, b, sx, sy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) { g.moveTo(a + c * sx, b); g.lineTo(a, b); g.lineTo(a, b + c * sy); } }, 3, col);
+    g.globalAlpha = 1;
   }
 }
 
@@ -179,22 +221,32 @@ function drawOverlay(target, verdict) {
 async function run() {
   if (S.run || !S.blob) return;
   fail('');
-  $('ammoLayer').hidden = true;
+  $('ammoLayer').hidden = $('aimLayer').hidden = true;
+  $('ammoBtn').textContent = S.box ? 'Ammo number marked. Change it' : AMMO;
+  $('aimBtn').textContent = S.aimSet ? 'Crosshair marked. Change it' : AIM;
   $('results').hidden = true;
   const ctl = S.run = new AbortController();
   const start = +$('from').value, end = Math.min(video.duration - 0.02, start + +$('len').value);
   video.controls = false;
-  $('live').hidden = false; $('liveBar').style.width = '0';
+  $('live').hidden = false; $('liveBar').style.transform = 'scaleX(0)'; $('liveShots').textContent = '';
+  clearOverlay();
   $('go').disabled = true; $('go').textContent = 'Measuring your aim';
-  rings.pause();
+  $('setup').inert = true; $('demo').disabled = true;
+  embers.pause(); // leave the whole processor to the clip
   if (innerWidth <= 860) $('viewer').scrollIntoView({ block: 'center' });
   try {
-    S.raw = await analyze(video, S.blob, { start, end, view: game().view, ammoBox: S.box, signal: ctl.signal }, (p) => {
-      if ($('liveStage').textContent !== p.stage) $('liveStage').textContent = p.stage;
-      $('liveBar').style.width = `${p.done * 100}%`;
-      if (p.frame) drawOverlay(p.frame.target);
+    S.raw = await analyze(video, S.blob, { start, end, view: game().view, rect: S.rect, aim: S.aim, ammoBox: S.box, screen: $('screen'), signal: ctl.signal }, {
+      onStage(text) { $('liveStage').textContent = text; },
+      onShow(p) {
+        $('screen').hidden = false;
+        $('liveBar').style.transform = `scaleX(${p.done})`;
+        const n = `${p.shots} ${p.shots === 1 ? 'shot' : 'shots'}`;
+        if (p.shots && $('liveShots').textContent !== n) $('liveShots').textContent = n;
+        drawOverlay(p.box, null, p);
+      },
     });
     Object.assign(S, { edits: {}, added: [], threshold: 0.55, sel: null });
+    $('live').hidden = true; // before scrolling, so the page does not shift afterwards
     redraw();
     $('results').scrollIntoView();
     $('results').querySelector('h2')?.focus({ preventScroll: true });
@@ -202,11 +254,12 @@ async function run() {
     if (e.name !== 'AbortError') { console.error(e); fail('Something went wrong while reading this clip. Try a shorter part of it, or save it as MP4 and try again.'); }
   } finally {
     if (S.run === ctl) S.run = null;
-    $('live').hidden = true;
+    $('live').hidden = true; $('screen').hidden = true;
+    $('setup').inert = false; $('demo').disabled = false;
     $('go').disabled = false; $('go').textContent = S.raw ? 'Measure again' : 'Measure my aim';
     video.controls = true;
     clearOverlay();
-    rings.resume();
+    embers.resume();
   }
 }
 $('go').addEventListener('click', run);
@@ -221,20 +274,21 @@ function shotMap(rep) {
   const dots = s.map((x) => {
     let u = -x.target.x / (x.target.w / 2), v = -x.target.y / (x.target.h / 2);
     const m = Math.max(Math.abs(u) / 3.1, Math.abs(v) / 1.28, 1);
-    return `<circle cx="${(200 + (u / m) * 58).toFixed(1)}" cy="${(170 + (v / m) * 122).toFixed(1)}" r="7" fill="${x.verdict === 'hit' ? '#1386b8' : '#ee3f1f'}" stroke="#180d0b" stroke-width="2"/>`;
+    return `<circle cx="${(200 + (u / m) * 58).toFixed(1)}" cy="${(170 + (v / m) * 122).toFixed(1)}" r="7" fill="${{ hit: '#1386b8', miss: '#ee3f1f', unsure: '#8a8a8a' }[x.verdict]}" stroke="#180d0b" stroke-width="2"/>`;
   }).join('');
   const rings = [30, 58, 86, 114, 142].map((r) => `<circle cx="200" cy="170" r="${r}"/>`).join('');
   return `<svg viewBox="0 0 400 340" role="img" aria-label="Where ${s.length} shots landed around the enemy">
     <g fill="none" stroke="#180d0b" stroke-opacity=".2" stroke-width="2">${rings}</g>
     <path fill="#180d0b" fill-opacity=".86" d="M200 48c17 0 28 13 28 31 0 13-6 24-14 30v7c26 5 44 17 47 40l5 62h-22l-5-44v118H161V174l-5 44h-22l5-62c3-23 21-35 47-40v-7c-8-6-14-17-14-30 0-18 11-31 28-31z"/>${dots}</svg>
     <p class="key"><span><i style="background:#1386b8"></i>Hit</span><span><i style="background:#ee3f1f"></i>Miss</span></p>
-    <p>${s.length ? `Where your crosshair was on the enemy for ${s.length} of ${rep.shots.length} shots.` : 'No enemies were spotted close to your shots, so the shot map is empty.'}</p>`;
+    <p>${s.length ? `Where your crosshair was, compared with the enemy, on ${s.length} of ${rep.shots.length} shots.` : 'No enemies were spotted close to your shots, so the shot map is empty.'}</p>`;
 }
 
 function headline(rep) {
-  if (!rep.shots.length) return ['No shots found', 'Make sure you fire in this part of the clip. If there is music over it, mark your ammo counter and measure again.'];
+  if (!rep.shots.length) return ['No shots found', 'Make sure you fire in this part of the clip. If there is music over it, mark your ammo number and measure again.'];
+  if (rep.accuracy === null) return ['Not enough to go on', 'Most of your shots had no clear hitmarker or enemy near them, so there is no percentage yet. Tap each shot below to mark it as a hit or a miss, or try a sharper clip.'];
   const weak = rep.tips[0];
-  return [`${rep.hits} of ${rep.shots.length} shots hit`, weak ? `Biggest thing to work on: ${weak.title.toLowerCase()}. ${weak.why}` : 'No clear weak spot in this clip. Try a longer or harder fight to find one.'];
+  return [`${rep.hits} of ${rep.judged} shots hit`, weak ? `Biggest thing to work on: ${weak.title.toLowerCase()}. ${weak.why}` : 'No clear weak spot in this clip. Try a longer or harder fight to find one.'];
 }
 
 function redraw() {
@@ -244,19 +298,20 @@ function redraw() {
   const left = (t) => `${(((t - S.raw.start) / span) * 100).toFixed(2)}%`;
   const keepScroll = document.querySelector('.chips')?.scrollTop ?? 0;
   $('results').innerHTML = `<div class="sheet">
-  <div class="top"><div class="score">
+  <nav class="jump" aria-label="Your results">${[['score', 'Score'], rep.tips.length && ['fixes', 'What to improve'], ['skills', 'Your skills'], ['shots', 'Check the shots']].filter(Boolean).map(([id, t]) => `<a href="#${id}">${t}</a>`).join('')}</nav>
+  <div class="top" id="score"><div class="score">
     <div class="big">${rep.accuracy === null ? '–' : `${rep.accuracy}<sup>%</sup>`}</div>
     <h2 tabindex="-1">${esc(h)}</h2>
     <p class="sub">${esc(sub)}</p>
     ${rep.trust !== 'none' ? `<div class="trust"><b>${WORD[rep.trust]}</b>${rep.doubts.length ? `<ul>${rep.doubts.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : `Shots came through clearly and ${rep.method === 'marker' ? 'hits were read from your hitmarkers' : 'enemies were easy to spot'}.`}</div>` : ''}
     <div class="acts"><button type="button" class="quiet" id="copy">Copy my result</button><button type="button" class="quiet" id="again">Check another clip</button></div>
   </div><div class="map">${shotMap(rep)}</div></div>
-  ${rep.tips.length ? `<h2 class="fixhead">What to improve</h2><div class="fix">${rep.tips.map((t) => `<article><h3>${esc(t.title)}</h3><p>${esc(t.why)}</p><p class="proof">${esc(t.proof)}</p><div><b>Fix it</b><p>${esc(t.fix)}</p></div><div><b>Practise</b><p>${esc(t.drill)}</p></div>${t.at != null ? `<button type="button" class="quiet" data-go="${t.at}">See it at ${precise(t.at)}</button>` : ''}</article>`).join('')}</div>` : ''}
-  <div class="block"><h2>Your skills</h2><p>Scored from 0 to 100 on Aimprint’s own scale. Blank ones need more to go on.</p>
+  ${rep.tips.length ? `<h2 class="fixhead" id="fixes">What to improve</h2><div class="fix">${rep.tips.map((t) => `<article><h3>${esc(t.title)}</h3><p>${esc(t.why)}</p><p class="proof">${esc(t.proof)}</p><div><b>Fix it</b><p>${esc(t.fix)}</p></div><div><b>Practise</b><p>${esc(t.drill)}</p></div>${t.at != null ? `<button type="button" class="quiet" data-go="${t.at}">See it at ${precise(t.at)}</button>` : ''}</article>`).join('')}</div>` : ''}
+  <div class="block" id="skills"><h2>Your skills</h2><p>Scored from 0 to 100 on Aimprint’s own scale. Blank ones need more to go on.</p>
     <div class="skills">${rep.metrics.map((m) => `<div class="skill"><b>${esc(m.name)}</b><strong>${m.score ?? '–'}</strong><span class="bar"><i style="width:${m.score ?? 0}%;${m.score !== null && m.score < 50 ? 'background:var(--miss)' : ''}"></i></span><small>${esc(m.value ?? m.need)}</small></div>`).join('')}</div></div>
-  <div class="block shots"><h2>Check the shots</h2><p>Tap a time to see that moment. Tap Hit or Miss to switch it, or × if it wasn’t your shot.</p>
+  <div class="block shots" id="shots"><h2>Check the shots</h2><p>Tap a time to see that moment. Tap Hit, Miss or Not sure to change it, or × if it wasn’t your shot.</p>
     <div class="line" id="line">${rep.shots.map((s) => `<i class="${s.verdict}" style="left:${left(s.t)}"></i>`).join('')}<u id="head" style="left:${left(S.sel ? +S.sel : S.raw.start)}"></u></div>
-    <div class="chips">${rep.shots.map((s) => `<div class="chip ${s.verdict}${S.sel === s.id ? ' sel' : ''}"><button type="button" data-shot="${s.id}">${precise(s.t)}</button><button type="button" class="v" data-flip="${s.id}">${s.verdict === 'hit' ? 'Hit' : 'Miss'}</button><button type="button" class="x" data-drop="${s.id}" aria-label="Remove the shot at ${precise(s.t)}">×</button></div>`).join('')}</div>
+    <div class="chips">${rep.shots.map((s) => `<div class="chip ${s.verdict}${S.sel === s.id ? ' sel' : ''}"><button type="button" data-shot="${s.id}">${precise(s.t)}</button><button type="button" class="v" data-flip="${s.id}">${{ hit: 'Hit', miss: 'Miss', unsure: 'Not sure' }[s.verdict]}</button><button type="button" class="x" data-drop="${s.id}" aria-label="Remove the shot at ${precise(s.t)}">×</button></div>`).join('')}</div>
     <div class="tune">${rep.from === 'ammo' ? '<span></span>' : `<div><label for="sens">Wrong number of shots? Slide until it matches.</label><input type="range" id="sens" min="0.15" max="0.9" step="0.05" value="${(1.05 - S.threshold).toFixed(2)}"><div class="ends"><span>Fewer shots</span><span>More shots</span></div></div>`}
       <div class="acts"><button type="button" class="quiet" id="add">Add a shot at the clip’s current time</button>${Object.keys(S.edits).length || S.added.length ? '<button type="button" class="quiet" id="undo">Undo my changes</button>' : ''}</div></div>
   </div></div>`;
@@ -293,7 +348,7 @@ $('results').addEventListener('click', async (e) => {
   } else if (b.id === 'undo') { S.edits = {}; S.added = []; redraw(); }
   else if (b.id === 'again') { $('check').scrollIntoView(); $('file').click(); }
   else if (b.id === 'copy') {
-    const r = S.rep, text = `My ${S.isDemo ? 'demo clip' : S.game.name} aim on Aimprint: ${r.accuracy ?? 0}% (${r.hits} of ${r.shots.length} shots).${r.tips[0] ? ` Working on: ${r.tips[0].title.toLowerCase()}.` : ''}`;
+    const r = S.rep, text = `My ${S.isDemo ? 'demo clip' : S.game.name} aim on Aimprint: ${r.accuracy === null ? 'not enough shots to score yet' : `${r.accuracy}% (${r.hits} of ${r.judged} shots)`}.${r.tips[0] ? ` Working on: ${r.tips[0].title.toLowerCase()}.` : ''}`;
     try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch { b.textContent = 'Copy was blocked'; }
     setTimeout(() => { b.textContent = 'Copy my result'; }, 1600);
   }
@@ -302,10 +357,10 @@ $('results').addEventListener('change', (e) => { if (e.target.id === 'sens') { S
 
 /* ---------- past clips, kept in this browser only ---------- */
 function remember(rep) {
-  if (S.isDemo || !rep.shots.length) return;
+  if (S.isDemo || rep.accuracy === null) return;
   const all = store.get('aimprint.past', []);
   S.savedId ??= Date.now();
-  const item = { id: S.savedId, game: S.game.name, acc: rep.accuracy, shots: rep.shots.length };
+  const item = { id: S.savedId, game: S.game.name, acc: rep.accuracy, shots: rep.judged };
   const i = all.findIndex((p) => p.id === S.savedId);
   if (i < 0) all.unshift(item); else all[i] = item;
   store.set('aimprint.past', all.slice(0, 20));
