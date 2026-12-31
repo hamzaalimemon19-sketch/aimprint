@@ -129,8 +129,8 @@ export function padSettings(g, slow, a = {}) {
 
 /** What a rough answer is taken as, in cm. */
 const ROUGH = { vlow: 1.6, low: 1.27, medium: 1, high: 0.72 };
-/** Everyday lengths for a full turn, in cm. */
-export const LENGTHS = { card: 8, paper: 21, sheet: 30, board: 45, more: 75 };
+/** What the rough answers for a full turn stand for, in cm. */
+export const LENGTHS = { card: 10, paper: 21, sheet: 30, board: 45, more: 75 };
 /** How far the mouse can go in one swipe, in cm. */
 export const ROOM = { small: 25, medium: 40, large: 70 };
 
@@ -184,14 +184,14 @@ const fine = (v) => Math.max(digits(v), v >= 10 ? 0 : v >= 1 ? 1 : v >= 0.1 ? 2 
 function today(a) {
   const g = gameOn(a.device, pickOf(a)), exact = a.current === 'exact', turn = a.turn === 'cm' ? a.cm : LENGTHS[a.turn];
   if (g.pad) return { g, exact, now: exact ? toCm(g, a.dpi, a.sens) : ROUGH[a.current] ? g.mid * ROUGH[a.current] : null };
-  if (!exact) return { g, exact: a.turn === 'cm', now: turn ?? (ROUGH[a.current] ? g.mid * ROUGH[a.current] : null) };
+  if (!exact) return { g, exact: false, now: turn ?? (ROUGH[a.current] ? g.mid * ROUGH[a.current] : null) };
   const second = g.own && a.own > 0, sure = !g.open && !(second && !g.own.one);
   let est = g.yaw ? toCm(g, a.dpi, a.sens) / (second && g.own.one ? a.own / g.own.one : 1) : g.mid;
   if (!sure && (est < 12 || est > 120)) est = g.mid;
-  // A measured turn beats any scale. A rough one only counts when the scale is unknown, or clearly wrong.
-  const now = a.turn === 'cm' ? a.cm : turn && (!sure || Math.max(turn / est, est / turn) > 1.6) ? turn : est;
+  // Their own slide counts when the scale is unknown, or when the two are clearly apart. It comes from feel, so otherwise the numbers win.
+  const now = turn && (!sure || Math.max(turn / est, est / turn) > (a.turn === 'cm' ? 1.3 : 1.6)) ? turn : est;
   const fixed = g.curve ? g : { ...g, yaw: TURN / (a.dpi * now * a.sens), dp: g.open ? fine(a.sens) : g.dp };
-  return { g: fixed, exact: a.turn === 'cm' || (sure && now === est), guess: !sure && !turn, now };
+  return { g: fixed, exact: sure && now === est, guess: !sure && !turn, now };
 }
 /** The setting that changes when they'd rather leave the Roblox sensitivity alone: the game's own one. */
 const inside = (g, a, now) => ({ ...g, yaw: TURN / (a.dpi * now * a.own), dp: g.own.unit ? g.own.dp : fine(a.own), unit: g.own.unit, set: [g.own.name], inside: true });
@@ -213,7 +213,7 @@ function aiming(g, a, now, cm) {
 
 /**
  * answers: { device, game, sub, current: 'vlow' | 'low' | 'medium' | 'high' | 'unknown' | 'exact', problem, style, feel, room, level }.
- * With 'exact' also dpi, sens, own and aim: { ads, scope }. turn: one of LENGTHS, or 'cm' with cm. when: 'hip' | 'ads' | 'both'.
+ * With 'exact' also dpi, sens, own and aim: { ads, scope }. turn: one of LENGTHS, or 'cm' with cm from the mouse itself. when: 'hip' | 'ads' | 'both'.
  * others: 'yes' keeps the Roblox sensitivity. drift takes the place of room for a controller.
  * Unanswered questions are left out, so it can be called after every step.
  * Returns { cm, now, exact, guess, reasons: [{ way, title, text }], g, aims, both, stuck }: g is the game to write the number in.

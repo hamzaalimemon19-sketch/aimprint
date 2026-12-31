@@ -5,6 +5,7 @@ import { findOnsets, rateOnsets, pickShots } from '../js/audio.js';
 import { aimMotion, hitmarker, digitMask, maskChange, MARK, MOTION_W, MOTION_H } from '../js/vision.js';
 import { solve, plausible } from '../js/track.js';
 import { report, scores, damageNumbers } from '../js/score.js';
+import { toDesk } from '../js/mouse.js';
 import { SENS, sensGame, gameOn, gamesOn, padSettings, padValue, dpiFor, toCm, toSens, written, chart, bandOf, span, match, ROOM, bloxOn, mouseSettings, LENGTHS } from '../js/sens.js';
 import { RANKS, rankOf, toNext, badge, versus } from '../js/ranks.js';
 import { followCount, chooseCounter, newKills, newBanners, patch as patchFor } from '../js/hud.js';
@@ -431,7 +432,7 @@ test('Roblox games: the game’s own sensitivity counts too', () => {
   assert.ok(Math.abs(speed(one) / speed(two) - 1) < 0.03);
 });
 
-test('Roblox games: a measured turn beats any scale', () => {
+test('Roblox games: a turn made with the mouse beats a scale nobody knows', () => {
   for (const g of bloxOn('mouse')) for (const own of g.own ? [0.3, 10, 50] : [undefined]) for (const others of ['yes', 'no']) {
     const a = blox({ sub: g.id, sens: 0.2, own, turn: 'cm', cm: 20, problem: 'shaky', others }), m = match(a), t = table(a), now = (name) => parseFloat(t[name].value) / parseFloat(t[name].old);
     assert.equal(m.now, 20); assert.ok(m.cm > 20 && !m.guess, g.id);
@@ -456,4 +457,11 @@ test('sensitivity: the aiming setting changes when aiming is what goes wrong', (
     const rows = mouseSettings(match(a), a, 800);
     assert.ok(rows.length >= 2 && rows.every((q) => q.name && (q.value === null || /^\d/.test(q.value)) && !/NaN|undefined|Infinity/.test(q.old + q.value)), JSON.stringify([a, rows]));
   }
+});
+
+test('sensitivity: slides made with the mouse', () => {
+  assert.ok(Math.abs(toDesk(8000, 800) - 25.4) < 1e-9);
+  // Rivals has a scale, so a slide a little off the numbers doesn't change anything, and one far off does.
+  assert.ok(Math.abs(match(blox({ sens: 0.1, own: 100, turn: 'cm', cm: 33 })).now - 28.7) < 0.1);
+  assert.equal(match(blox({ sens: 0.1, own: 100, turn: 'cm', cm: 45 })).now, 45);
 });
