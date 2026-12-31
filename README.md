@@ -21,7 +21,7 @@ Clips are never uploaded. Everything runs in the visitor's browser, so hosting i
 | Moves the wall of game logos in the background | `js/backdrop.js` |
 | Ranks, their badges, and which of two clips is better | `js/ranks.js` |
 | Compares two clips | `js/compare.js` |
-| Works out a mouse sensitivity from 7 answers | `js/sens.js`, `js/finder.js` |
+| Works out a mouse or controller sensitivity from 8 answers | `js/sens.js`, `js/finder.js` |
 | Runs the 15-second aim test | `js/aimtest.js` |
 | The list of games | `js/games.js` |
 

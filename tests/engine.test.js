@@ -5,7 +5,7 @@ import { findOnsets, rateOnsets, pickShots } from '../js/audio.js';
 import { aimMotion, hitmarker, digitMask, maskChange, MARK, MOTION_W, MOTION_H } from '../js/vision.js';
 import { solve, plausible } from '../js/track.js';
 import { report, scores, damageNumbers } from '../js/score.js';
-import { SENS, sensGame, toCm, toSens, written, match, ROOM } from '../js/sens.js';
+import { SENS, sensGame, gameOn, gamesOn, padSettings, padValue, dpiFor, toCm, toSens, written, chart, bandOf, span, match, ROOM } from '../js/sens.js';
 import { RANKS, rankOf, toNext, badge, versus } from '../js/ranks.js';
 import { followCount, chooseCounter, newKills, newBanners, patch as patchFor } from '../js/hud.js';
 import { guessGame, knownCounter, readKnown } from '../js/known.js';
@@ -371,10 +371,45 @@ test('sensitivity: every set of answers gives something playable that helps with
     if (m.now && problem === 'shaky' && m.now * 1.08 < limit) assert.ok(m.cm > m.now);
     n++;
   }
-  assert.equal(n, 9 * 5 * 5 * 5 * 4 * 3 * 4);
+  assert.equal(n, SENS.length * 5 * 5 * 5 * 4 * 3 * 4);
 });
 
 test('sensitivity: professionals move less than beginners', () => {
   const at = (level) => match({ game: 'cs2', current: 'exact', dpi: 800, sens: 2, problem: 'shaky', style: 'sniper', feel: 'precise', room: 'large', level }).cm;
   assert.ok(at('pro') < at('advanced') && at('advanced') < at('beginner'));
+});
+
+test('sensitivity: every game speaks its own numbers', () => {
+  const at = (id, cm) => written(sensGame(id), 800, cm);
+  assert.equal(at('roblox', 68.4), '0.042'); assert.equal(at('the-finals', 41.56), '28'); assert.equal(at('pubg', 22.86), '50'); assert.equal(at('battlefield', 33.7), '34 cm');
+  assert.equal(at('tarkov', 30), '0.30'); assert.equal(at('halo', 30), '1.7');
+  for (const g of SENS) {
+    const rows = chart(g), dpi = dpiFor(g);
+    if (g.yaw) assert.ok(Math.abs(toCm(g, dpi, toSens(g, dpi, 33)) - 33) < 1e-9, g.id);
+    assert.equal(bandOf(g, g.mid).id, 'medium');
+    assert.equal(new Set(rows.map((b) => span(g, dpi, b))).size, 5, g.id);
+    assert.ok(g.set.some(([, fixed]) => fixed === null));
+    // One step of the setting must not be a big jump.
+    if (g.yaw) assert.ok(g.mid / toCm(g, dpi, toSens(g, dpi, g.mid) + 10 ** -g.dp) < 1.12, g.id);
+  }
+});
+
+test('controller: no DPI, real settings, and the right direction', () => {
+  assert.deepEqual(gamesOn('mouse').length, SENS.length);
+  assert.ok(!gamesOn('pad').some((g) => ['cs2', 'tarkov', 'krunker', 'tf2'].includes(g.id)));
+  for (const g of gamesOn('pad')) {
+    assert.equal(padValue(g, 1), g.look);
+    assert.equal(bandOf(g, 1).id, 'medium', g.id);
+    assert.equal(new Set(chart(g).map((b) => span(g, 0, b))).size, 5, g.id);
+    for (const problem of ['shaky', 'turn', 'tracking']) for (const feel of ['smooth', 'fast', 'mix']) for (const current of ['vlow', 'low', 'medium', 'high', 'unknown']) for (const drift of ['none', 'little', 'lots', 'unsure']) {
+      const a = { device: 'pad', game: g.id, current, problem, style: 'balanced', feel, drift, level: 'intermediate' }, m = match(a), rows = padSettings(g, m.cm, a);
+      assert.ok(padValue(g, m.cm) >= g.step && padValue(g, m.cm) <= g.max);
+      assert.ok(rows.length >= 2 && rows.every(([k, v]) => k && !/dpi/i.test(k) && v !== undefined && !/NaN|undefined/.test(v)), g.id);
+    }
+    const at = (problem) => match({ device: 'pad', game: g.id, current: 'unknown', problem, style: 'balanced', feel: 'mix', drift: 'none', level: 'pro' }).cm;
+    assert.ok(padValue(g, at('shaky')) < padValue(g, at('turn')), g.id);
+  }
+  const rows = (drift) => Object.fromEntries(padSettings(gameOn('pad', 'fortnite'), 1, { drift }));
+  assert.equal(rows('none')['Right stick deadzone'], '5%'); assert.equal(rows('lots')['Right stick deadzone'], '15%');
+  assert.equal(rows('none')['Look horizontal speed'], '45%');
 });

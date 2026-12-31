@@ -3,30 +3,100 @@
 // number that means the same thing in every game. Each game then turns it into its own setting.
 
 /**
- * yaw: degrees turned by one count of the mouse at a setting of 1. mid: a normal full turn for the game, in cm.
+ * One line per game, each with its own scale.
+ * yaw: degrees turned by one count of the mouse at a setting of 1. dp: decimals the game's setting is worth typing.
+ * mid: a normal full turn for the game, in cm. dpi: the mouse DPI to suggest.
  * pros: where the middle half of listed professionals play (ProSettings.net lists, medians 30, 52, 60 and 37 cm).
+ * set: what to type where, [name in the game, fixed value or null for the sensitivity itself].
+ * rough: the scale was measured by players and can be a little off, so checking it matters more.
  */
+const ONE = [['Mouse sensitivity', null]], ADS = 'Aim down sights multiplier';
 export const SENS = [
-  { id: 'fortnite', name: 'Fortnite', yaw: 0.005555, dp: 1, unit: '%', mid: 30, pros: [26, 34] },
-  { id: 'cod', name: 'Call of Duty', yaw: 0.0066, dp: 2, mid: 30 },
-  { id: 'cs2', name: 'Counter-Strike 2', yaw: 0.022, dp: 2, mid: 48, pros: [42, 55] },
-  { id: 'valorant', name: 'Valorant', yaw: 0.07, dp: 3, mid: 52, pros: [47, 73] },
-  { id: 'apex', name: 'Apex Legends', yaw: 0.022, dp: 1, mid: 36, pros: [35, 43] },
-  { id: 'marvel-rivals', name: 'Marvel Rivals', yaw: 0.0175, dp: 2, mid: 32 },
-  { id: 'overwatch', name: 'Overwatch 2', yaw: 0.0066, dp: 2, mid: 30 },
-  { id: 'r6', name: 'Rainbow Six Siege', yaw: 0.00572958, dp: 0, mid: 38 },
-  { id: 'other', name: 'Roblox or another game', yaw: null, mid: 36 },
+  { id: 'fortnite', name: 'Fortnite', yaw: 0.005555, dp: 1, unit: '%', mid: 30, pros: [26, 34], set: [['X-axis sensitivity', null], ['Y-axis sensitivity', null]], why: 'You turn a lot to build and edit, so people play it fast.' },
+  { id: 'cod', name: 'Call of Duty', yaw: 0.0066, dp: 2, mid: 30, set: [['Mouse sensitivity', null], [ADS, '1.00']], why: 'Enemies are close and quick, so people play it fast.' },
+  { id: 'cs2', name: 'Counter-Strike 2', yaw: 0.022, dp: 2, mid: 48, pros: [42, 55], set: [['Mouse sensitivity', null], ['Zoom sensitivity multiplier', '1.0']], why: 'You hold angles and aim for small heads, so people play it slow.' },
+  { id: 'valorant', name: 'Valorant', yaw: 0.07, dp: 3, mid: 52, pros: [47, 73], set: [['Sensitivity: aim', null], ['Scoped sensitivity multiplier', '1']], why: 'One headshot wins the fight, so people play it slow.' },
+  { id: 'roblox', name: 'Roblox', yaw: 0.39783, dp: 3, mid: 34, rough: true, set: [['Roblox camera sensitivity', null], ['Sensitivity inside Rivals or your game', '100%']], why: 'Players jump and slide around you, so it needs to turn quickly but still stay on them.' },
+  { id: 'apex', name: 'Apex Legends', yaw: 0.022, dp: 1, mid: 36, pros: [35, 43], set: [['Mouse sensitivity', null], [ADS, '1.0']], why: 'Fights are long and people slide around, so it sits in the middle.' },
+  { id: 'marvel-rivals', name: 'Marvel Rivals', yaw: 0.0175, dp: 2, mid: 32, rough: true, set: [['Horizontal sensitivity', null], ['Vertical sensitivity', null]], why: 'Heroes fly and dive at you, so people play it fairly fast.' },
+  { id: 'overwatch', name: 'Overwatch 2', yaw: 0.0066, dp: 2, mid: 30, set: ONE, why: 'Heroes come from every side, so people play it fast.' },
+  { id: 'r6', name: 'Rainbow Six Siege', yaw: 0.00572958, dp: 0, mid: 38, dpi: 400, set: [['Horizontal sensitivity', null], ['Vertical sensitivity', null]], why: 'You peek small holes and hold doors, so it leans slow.' },
+  { id: 'pubg', name: 'PUBG', yaw: 0.05, curve: 50, dp: 0, mid: 38, rough: true, set: [['General sensitivity', null]], why: 'Fights are far away and guns kick hard, so it leans slow.' },
+  { id: 'the-finals', name: 'The Finals', yaw: 0.001, dp: 0, mid: 32, rough: true, set: ONE, why: 'Everything moves and breaks around you, so people play it fairly fast.' },
+  { id: 'tarkov', name: 'Escape from Tarkov', yaw: 0.125, dp: 2, mid: 36, rough: true, set: ONE, why: 'One good shot ends it, but you still have to check behind you.' },
+  { id: 'battlefield', name: 'Battlefield 6', yaw: null, mid: 34, set: [['cm/360, shown in the mouse sensitivity menu', null]], why: 'Big maps with close fights in between, so it sits in the middle.' },
+  { id: 'halo', name: 'Halo Infinite', yaw: 0.0225, dp: 1, mid: 30, rough: true, set: ONE, why: 'Fights take a while and people strafe and jump, so people play it fast.' },
+  { id: 'destiny-2', name: 'Destiny 2', yaw: 0.0066, dp: 0, mid: 30, dpi: 400, set: ONE, why: 'Enemies come from every side, so people play it fast.' },
+  { id: 'tf2', name: 'Team Fortress 2', yaw: 0.022, dp: 2, mid: 34, set: ONE, why: 'Scouts and Spies get behind you, so it sits in the middle.' },
+  { id: 'krunker', name: 'Krunker', yaw: 0.1375, dp: 2, mid: 28, rough: true, set: ONE, why: 'Everyone is moving at full speed, so people play it fast.' },
+  { id: 'other', name: 'Another game', yaw: null, mid: 34, set: [['Turn your mouse sensitivity up or down until a full turn takes', null]], why: 'Starts from the middle, because every game is different.' },
 ];
 export const sensGame = (id) => SENS.find((g) => g.id === id) ?? SENS.at(-1);
+/** 400, 800 and 1600 all work. 800 is a common pick, and Siege and Destiny only take whole numbers, so a lower DPI gives them finer steps. */
+export const dpiFor = (g) => g.dpi ?? 800;
 
 const TURN = 360 * 2.54; // degrees in a turn, centimetres in an inch
-export const toCm = (g, dpi, sens) => TURN / (dpi * sens * g.yaw);
-export const toSens = (g, dpi, cm) => TURN / (dpi * cm * g.yaw);
+// Most games multiply. PUBG's slider makes turning ten times faster for every 50 steps.
+export const toCm = (g, dpi, sens) => (g.pad ? g.look / sens : TURN / (dpi * g.yaw * (g.curve ? 10 ** ((sens - g.curve) / 50) : sens)));
+export const toSens = (g, dpi, cm) => { const k = TURN / (dpi * cm * g.yaw); return g.curve ? g.curve + 50 * Math.log10(k) : k; };
 /** The number to type in, as the game writes it: "6.4%". */
-export const written = (g, dpi, cm) => (g.yaw ? `${toSens(g, dpi, cm).toFixed(g.dp)}${g.unit ?? ''}` : `${Math.round(cm)} cm`);
+export const written = (g, dpi, cm) => (g.pad ? padText(g, padValue(g, cm)) : g.yaw ? `${toSens(g, dpi, cm).toFixed(g.dp)}${g.unit ?? ''}` : `${Math.round(cm)} cm`);
 
-/** The rough answers, as cm for a full turn: [from, to, what we take it as]. */
-export const ROUGH = { vlow: [60, 999, 70], low: [42, 60, 50], medium: [28, 42, 34], high: [0, 28, 22] };
+// Every game has its own chart: what counts as low in Fortnite is high in Valorant. [id, name, slowest, fastest], against the game's normal.
+const BANDS = [['vlow', 'Very low', Infinity, 1.42], ['low', 'Low', 1.42, 1.15], ['medium', 'Medium', 1.15, 0.87], ['high', 'High', 0.87, 0.68], ['vhigh', 'Very high', 0.68, 0]];
+/** The game's chart from slow to fast: [{ id, name, from, to }] in cm, from being the slower end. */
+export const chart = (g) => BANDS.map(([id, name, a, b]) => ({ id, name, from: g.mid * a, to: g.mid * b }));
+export const bandOf = (g, cm) => (g.tops ? chart(g)[g.tops.findIndex((top) => padValue(g, cm) <= top)] : chart(g).find((b) => cm > b.to));
+/** A band in the game's own numbers: "6.0% to 7.9%". */
+export const span = (g, dpi, { id, from, to }) => {
+  if (g.tops) { const i = BANDS.findIndex((b) => b[0] === id), low = (g.tops[i - 1] ?? 0) + 1, top = to === 0 ? g.max : g.tops[i]; return low === top ? `${low}` : `${low} to ${top}`; }
+  const up = g.yaw || g.pad, w = (cm) => written(g, dpi, cm); 
+  return from === Infinity ? (up ? `Under ${w(to)}` : `Over ${w(to)}`) : to === 0 ? (up ? `Over ${w(from)}` : `Under ${w(from)}`) : `${w(from)} to ${w(to)}`;
+};
+
+/**
+ * Controllers have no DPI and no exact conversion between games. Each game starts from the middle of what player guides
+ * suggest, and the answers move it from there. "cm" is then just how slow it is against that middle: 1 is normal, above 1 is slower.
+ * look: the normal number, step: how fine the setting is, max: its top. def: guides don't agree, so it's a share of the game's default.
+ * set: [name in the game, what to type]: 1 is the sensitivity, any other number a share of it, 'dead' the deadzone, 'curve' the
+ * response curve, and { to: 3, step: 1 } a setting of its own that moves along.
+ */
+const PAD = {
+  fortnite: { look: 45, step: 1, max: 100, unit: '%', dead: [5, 0, '%'], curve: ['Linear', 'Exponential'], set: [['Look horizontal speed', 1], ['Look vertical speed', 1], ['Aim down sights speed, both ways', { to: 10, step: 1, unit: '%' }], ['Right stick deadzone', 'dead'], ['Look input curve', 'curve']] },
+  cod: { look: 1.6, step: 0.05, max: 20, dead: [5, 0], set: [['Horizontal stick sensitivity', 1], ['Vertical stick sensitivity', 1], [ADS, '0.90'], ['Right stick deadzone, minimum', 'dead'], ['Aim response curve', 'Dynamic']], note: 'These are for Black Ops 7. In older games where 6 is normal, use SCALE.', old: 6 },
+  valorant: { look: 100, step: 5, max: 300, unit: '%', def: true, set: [['Sensitivity, against the default', 1], ['Deadzone', 'dead']], note: 'Valorant is only on controller on PlayStation and Xbox. ' },
+  roblox: { look: 100, step: 5, max: 300, unit: '%', def: true, set: [['Sensitivity, against the default', 1], ['Deadzone', 'dead']] },
+  apex: { look: 4, step: 1, max: 8, tops: [2, 3, 4, 5, 8], dead: [['None', 'Small', 'Large']], curve: ['Linear', 'Classic'], set: [['Look sensitivity', 1], ['Aim down sights sensitivity', { to: 3, step: 1 }], ['Look deadzone', 'dead'], ['Response curve', 'curve']] },
+  'marvel-rivals': { look: 200, step: 5, max: 500, dead: [5, 0], set: [['Horizontal sensitivity', 1], ['Vertical sensitivity', 0.75], ['Minimum input deadzone', 'dead']] },
+  overwatch: { look: 42, step: 1, max: 100, set: [['Horizontal sensitivity', 1], ['Vertical sensitivity', 0.83], ['Deadzone', 'dead']] },
+  r6: { look: 40, step: 1, max: 100, dead: [5, 0], set: [['Horizontal sensitivity', 1], ['Vertical sensitivity', 0.67], ['Aim down sights sensitivity', { to: 26, step: 1 }], ['Right stick deadzone', 'dead']] },
+  pubg: { look: 13, step: 1, max: 20, dead: [10, 0], set: [['General sensitivity', 1], ['Deadzone', 'dead']] },
+  'the-finals': { look: 180, step: 5, max: 500, dead: [10, 0], set: [['Horizontal look sensitivity', 1], ['Vertical look sensitivity', 0.72], ['Zoom sensitivity', '50%'], ['Aiming inner deadzone', 'dead'], ['Response curve', 'Exponential']] },
+  battlefield: { look: 35, step: 1, max: 100, dead: [3, 0], set: [['Infantry aim sensitivity', 1], ['Right stick centre deadzone', 'dead']] },
+  halo: { look: 5, step: 0.5, max: 10, dead: [5, 0], set: [['Look sensitivity, horizontal', 1], ['Look sensitivity, vertical', 1], ['Look acceleration', '4'], ['Look stick centre deadzone', 'dead']] },
+  'destiny-2': { look: 10, step: 1, max: 20, dead: [0.05, 2], set: [['Look sensitivity', 1], ['Aim down sights modifier', '0.7'], ['Look deadzone', 'dead']] },
+  other: { look: 100, step: 5, max: 300, unit: '%', def: true, set: [['Sensitivity, against the default', 1], ['Deadzone', 'dead']] },
+};
+/** The game as it is played on this device. Null when it isn't played on controller. */
+export const gameOn = (device, id) => { const g = sensGame(id); return device !== 'pad' ? g : PAD[g.id] ? { ...g, pros: null, ...PAD[g.id], pad: true, mid: 1 } : null; };
+export const gamesOn = (device) => SENS.map((g) => gameOn(device, g.id)).filter(Boolean);
+const places = (step) => (String(step).split('.')[1] ?? '').length;
+const snap = (v, step, max = Infinity) => Math.max(step, Math.min(max, Math.round(v / step) * step));
+/** The controller sensitivity itself, as a number the game accepts. */
+export const padValue = (g, slow) => snap(g.look / slow, g.step, g.max);
+export const padText = (g, v) => `${v.toFixed(places(g.step))}${g.unit ?? ''}`;
+// How much the stick moves on its own, and how much bigger the deadzone has to be for it.
+const DRIFT = { none: [0, 1, 'Low'], unsure: [0, 1, 'Low'], little: [1, 1.8, 'Mid'], lots: [2, 3, 'High'] };
+/** Everything to type in for a controller: [[name, value]]. */
+export function padSettings(g, slow, a = {}) {
+  const v = padValue(g, slow), [n, times, word] = DRIFT[a.drift] ?? DRIFT.none;
+  const steady = a.problem === 'shaky' || a.style === 'sniper' || a.feel === 'smooth';
+  const dead = !g.dead ? word : Array.isArray(g.dead[0]) ? g.dead[0][n] : `${(g.dead[0] * times).toFixed(g.dead[1])}${g.dead[2] ?? ''}`;
+  return g.set.map(([name, how]) => [name, how === 'dead' ? dead : how === 'curve' ? g.curve[steady ? 1 : 0] : typeof how === 'number' ? padText(g, snap(v * how, g.step, g.max)) : typeof how === 'object' ? `${snap(how.to / slow, how.step)}${how.unit ?? ''}` : how]);
+}
+
+/** What a rough answer is taken as, in cm. */
+const ROUGH = { vlow: 1.6, low: 1.27, medium: 1, high: 0.72 };
 /** How far the mouse can go in one swipe, in cm. */
 export const ROOM = { small: 25, medium: 40, large: 70 };
 
@@ -53,6 +123,11 @@ const PULL = {
     mix: [1, 'You like a mix of everything', 'No push either way.'],
   },
 };
+// The same, where a thumbstick needs other words.
+const THUMB = {
+  shaky: 'A slower setting makes the small shakes of your thumb smaller on screen.', turn: 'A faster setting gets you round to someone behind you sooner.',
+  inconsistent: 'A little slower forgives small differences in how far you push the stick.', smooth: 'Slower gives your thumb more room to make small corrections.', fast: 'Faster, so the crosshair goes as soon as you push the stick.',
+};
 // How far to go from what they play on now. New players have little habit to lose, professionals have a lot.
 const STEP = { beginner: 0.8, intermediate: 0.65, advanced: 0.45, pro: 0.3 };
 const HABIT = {
@@ -65,23 +140,24 @@ const HABIT = {
 const way = (f) => (f > 1.015 ? 'Slower' : f < 0.985 ? 'Faster' : 'No change');
 
 /**
- * answers: { game, current: 'vlow' | 'low' | 'medium' | 'high' | 'unknown' | 'exact', dpi, sens, problem, style, feel, room, level }
+ * answers: { game, current: 'vlow' | 'low' | 'medium' | 'high' | 'unknown' | 'exact', dpi, sens, problem, style, feel, room, level }, plus device: 'pad' and drift in place of
+ * room for a controller
  * Unanswered questions are left out, so it can be called after every step. Returns { cm, now, exact, reasons: [{ way, title, text }] }.
  */
 export function match(a) {
-  const g = sensGame(a.game), exact = a.current === 'exact' && !!g.yaw;
-  const now = exact ? toCm(g, a.dpi, a.sens) : ROUGH[a.current]?.[2] ?? null;
-  const reasons = [];
+  const g = gameOn(a.device, a.game), exact = a.current === 'exact' && !!(g.yaw || g.pad);
+  const now = exact ? toCm(g, a.dpi, a.sens) : (ROUGH[a.current] ? g.mid * ROUGH[a.current] : null);
+  const reasons = [g.pad ? { way: 'Middle', title: `It’s for ${g.id === 'other' ? 'controller' : `${g.name} on controller`}`, text: g.def ? 'Guides don’t agree on a number here, so this starts from the game’s own default.' : 'Starts from the middle of what player guides suggest.' } : { way: g.mid >= 38 ? 'Slower' : g.mid <= 32 ? 'Faster' : 'Middle', title: g.id === 'other' ? 'Your game' : `It’s for ${g.name}`, text: g.why }];
   let want = g.mid;
   for (const part of ['problem', 'style', 'feel']) {
     const p = PULL[part][a[part]];
     if (!p) continue;
     want *= p[0];
-    reasons.push({ way: way(p[0]), title: p[1], text: p[2] });
+    reasons.push({ way: way(p[0]), title: p[1], text: (g.pad && THUMB[a[part]]) || p[2] });
   }
   // Turning right round should never need more than two swipes across the mat.
-  const most = a.room ? ROOM[a.room] * 2 : 90, tight = want > most;
-  want = Math.max(16, Math.min(want, most));
+  const most = g.pad ? 1.7 : a.room ? ROOM[a.room] * 2 : 90, least = g.pad ? 0.6 : 16, tight = !g.pad && want > most;
+  want = Math.max(least, Math.min(want, most));
 
   let cm = want;
   if (now !== null) {
@@ -91,19 +167,20 @@ export function match(a) {
     // Whatever the other answers say, the thing they want fixed has to get better and not worse.
     if (a.problem === 'shaky') cm = Math.max(cm, now * 1.08);
     if (a.problem === 'turn') cm = Math.min(cm, now * 0.92);
-    cm = Math.max(12, Math.min(cm, Math.max(most, 16)));
+    cm = Math.max(least * 0.75, Math.min(cm, Math.max(most, least)));
     if (a.level) reasons.push({ way: way(cm / now), title: 'What you play on now', text: HABIT[a.level] });
   }
-  if (tight || (now !== null && cm >= most - 0.01)) reasons.push({ way: 'Faster', title: 'You have little room', text: `Any slower and you would run out of mat before you had turned round.` });
+  if (g.pad && (a.drift === 'little' || a.drift === 'lots')) reasons.push({ way: 'Bigger deadzone', title: 'Your stick drifts', text: 'A bigger deadzone ignores the small movement your stick makes by itself.' });
+  if (tight || (!g.pad && now !== null && cm >= most - 0.01)) reasons.push({ way: 'Faster', title: 'You have little room', text: `Any slower and you would run out of mat before you had turned round.` });
   return { cm, now, exact, reasons };
 }
 
-const TYPES = [
-  [58, 'Rock Steady', 'Very calm aim that rarely slips off. You turn with your whole arm, so keep your mat clear.'],
-  [44, 'Sharpshooter', 'Made for careful, exact shots. Aim with your arm and leave the last bit to your wrist.'],
-  [33, 'All-Rounder', 'Slow enough to stay on someone, quick enough to turn round. Arm and wrist share the work.'],
-  [24, 'Quick Draw', 'Fast turns for close fights. Your wrist does most of the work, so keep a loose grip.'],
-  [0, 'Lightning', 'You can spin round in one short swipe. Stopping on a small target takes the most practice here.'],
-];
-/** A name and a plain description for a full turn of this many cm. */
-export const typeOf = (cm) => { const [, name, text] = TYPES.find(([from]) => cm >= from); return { name, text }; };
+const TYPES = {
+  vlow: ['Rock Steady', 'Much slower than normal for GAME. Your aim stays very calm, but turning round takes longer.'],
+  low: ['Sharpshooter', 'A bit slower than normal for GAME. Made for careful, exact shots.'],
+  medium: ['All-Rounder', 'Right around normal for GAME. Steady enough to stay on someone, quick enough to turn round.'],
+  high: ['Quick Draw', 'A bit faster than normal for GAME. Quick turns for close fights.'],
+  vhigh: ['Lightning', 'Much faster than normal for GAME. You spin round in a flash, but stopping on a small target takes practice.'],
+};
+/** A name and a plain description for this full turn in this game. */
+export const typeOf = (g, cm) => { const [name, text] = TYPES[bandOf(g, cm).id]; return { name, text: text.replace('GAME', g.id === 'other' ? 'a shooter' : g.name) }; };

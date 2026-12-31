@@ -1,32 +1,67 @@
 // The sensitivity finder: one question at a time, then a result to play with.
-import { SENS, ROUGH, ROOM, sensGame, toCm, toSens, written, match, typeOf } from './sens.js';
+import { ROOM, gameOn, gamesOn, dpiFor, toCm, toSens, written, chart, bandOf, span, padValue, padText, padSettings, match, typeOf } from './sens.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const LINK = 'https://hamzaalimemon19-sketch.github.io/aimprint/#sens';
 const KEY = 'aimprint.sens';
-const saved = () => { try { const a = JSON.parse(localStorage.getItem(KEY)); return a?.game && a.level && match(a).cm > 0 ? a : null; } catch { return null; } };
+const saved = () => { try { const a = JSON.parse(localStorage.getItem(KEY)); return ['mouse', 'pad'].includes(a?.device) && gamesOn(a.device).some((g) => g.id === a.game) && a.level && match(a).cm > 0 ? a : null; } catch { return null; } };
 const save = (a) => { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch { /* private mode */ } };
 
 // The fifth playstyle goes by what the game is about.
-const FIRST = { fortnite: ['Builder', 'You build and edit in every fight'], cod: ['Rusher', 'You’re the first one in'], apex: ['Rusher', 'You’re the first one in'], other: ['Rusher', 'You’re the first one in'], overwatch: ['Flanker', 'You come in from behind'], 'marvel-rivals': ['Flanker', 'You come in from behind'] };
+const FIRST = { fortnite: ['Builder', 'You build and edit in every fight'], overwatch: ['Flanker', 'You come in from behind'], 'marvel-rivals': ['Flanker', 'You come in from behind'], tf2: ['Flanker', 'You come in from behind'] };
+const RUSHER = ['Rusher', 'You’re the first one in'], ENTRY = ['Entry fragger', 'You’re the first one through the door'];
+const MOUSE = '<svg viewBox="0 0 60 60" aria-hidden="true"><path d="M30 5c-11 0-17 7-17 17v16c0 10 7 17 17 17s17-7 17-17V22c0-10-6-17-17-17zM30 5v20M13 25h34"/></svg>';
+const STICKS = '<svg viewBox="0 0 80 60" aria-hidden="true"><path d="M22 11h36c9 0 13 6 15 16l4 18c1 7-7 10-12 5l-8-9H23l-8 9c-5 5-13 2-12-5l4-18c2-10 6-16 15-16zM19 24h10M24 19v10M56 19v.1M62 25v.1M50 25v.1"/><circle cx="33" cy="34" r="4"/><circle cx="47" cy="34" r="4"/></svg>';
 const QUESTIONS = [
-  { id: 'game', ask: 'Which game is it for?', options: () => SENS.map((g) => [g.id, g.name]) },
+  { id: 'device', ask: 'What do you play on?', options: () => [['mouse', 'Mouse and keyboard', 'You get a mouse DPI and a sensitivity'], ['pad', 'Controller', 'You get a stick sensitivity and a deadzone']] },
+  { id: 'game', ask: 'Which game is it for?', options: (a) => gamesOn(a.device).map((g) => [g.id, g.name]) },
   { id: 'current', ask: 'What’s your current sensitivity?', options: (a) => {
-    const g = sensGame(a.game), at = (cm) => written(g, 800, cm);
-    const note = (k) => { const [slowest, fastest] = [ROUGH[k][1], ROUGH[k][0]]; return !g.yaw ? (slowest > 900 ? `More than ${fastest} cm of mouse to spin round` : fastest ? `${fastest} to ${slowest} cm of mouse to spin round` : `Less than ${slowest} cm of mouse to spin round`) : slowest > 900 ? `Under ${at(fastest)} at 800 DPI` : fastest ? `${at(slowest)} to ${at(fastest)} at 800 DPI` : `Over ${at(slowest)} at 800 DPI`; };
+    const g = gameOn(a.device, a.game), rows = chart(g), high = { ...rows[3], to: 0 };
+    const words = { vlow: 'Far below the default', low: 'Below the default', medium: 'Around the default', high: 'Above the default' };
+    const note = (k) => g.def ? words[k] : g.pad ? span(g, 0, k === 'high' && !g.tops ? high : k === 'high' ? { id: 'high', to: 0 } : rows.find((b) => b.id === k)) : `${span(g, dpiFor(g), k === 'high' ? high : rows.find((b) => b.id === k))}${g.yaw ? ` at ${dpiFor(g)} DPI` : ' of mouse for a full turn'}`;
     return [['vlow', 'Very low', note('vlow')], ['low', 'Low', note('low')], ['medium', 'Medium', note('medium')], ['high', 'High', note('high')], ['unknown', 'I don’t know', 'That’s fine, your other answers are enough']];
   } },
   { id: 'problem', ask: 'What’s your biggest problem?', options: () => [['shaky', 'My aim feels shaky'], ['turn', 'I can’t turn around fast enough'], ['inconsistent', 'My aim is inconsistent'], ['tracking', 'I struggle with tracking enemies'], ['flicks', 'I struggle with flick shots']] },
-  { id: 'style', ask: 'What’s your playstyle?', options: (a) => [['aggressive', 'Aggressive', 'You go looking for fights'], ['defensive', 'Defensive', 'You hold a spot and wait'], ['balanced', 'Balanced', 'A bit of both'], ['sniper', 'Sniper or precision', 'You pick people off from far away'], ['entry', ...(FIRST[a.game] ?? ['Entry fragger', 'You’re the first one through the door'])]] },
+  { id: 'style', ask: 'What’s your playstyle?', options: (a) => [['aggressive', 'Aggressive', 'You go looking for fights'], ['defensive', 'Defensive', 'You hold a spot and wait'], ['balanced', 'Balanced', 'A bit of both'], ['sniper', 'Sniper or precision', 'You pick people off from far away'], ['entry', ...(FIRST[a.game] ?? (['cs2', 'valorant', 'r6'].includes(a.game) ? ENTRY : RUSHER))]] },
   { id: 'feel', ask: 'How do you prefer your aim?', options: () => [['smooth', 'Smooth and controlled'], ['fast', 'Fast and responsive'], ['precise', 'Precise and stable'], ['mix', 'A mix of everything']] },
-  { id: 'room', ask: 'How much room does your mouse have?', options: () => [['small', 'Not much', 'About as wide as a sheet of paper'], ['medium', 'A normal mouse mat', 'About 40 cm across'], ['large', 'Lots', 'A desk-sized mat']] },
+  { id: 'drift', on: 'pad', ask: 'Does your aim move when you let go of the stick?', options: () => [['none', 'No, it stays still'], ['little', 'A little'], ['lots', 'Yes, a lot'], ['unsure', 'I don’t know', 'You can test it at the end']] },
+  { id: 'room', on: 'mouse', ask: 'How much room does your mouse have?', options: () => [['small', 'Not much', 'About as wide as a sheet of paper'], ['medium', 'A normal mouse mat', 'About 40 cm across'], ['large', 'Lots', 'A desk-sized mat']] },
   { id: 'level', ask: 'What’s your experience level?', options: () => [['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced'], ['pro', 'Professional']] },
 ];
 
 /* The scale runs from slow on the left to fast on the right, evenly in how it feels. */
-const SLOW = 95, FAST = 14, place = (cm) => (100 * Math.log(SLOW / Math.max(FAST, Math.min(SLOW, cm)))) / Math.log(SLOW / FAST);
+const place = (g, cm) => { const [slow, fast] = g?.pad ? [2.1, 0.45] : [95, 14]; return (100 * Math.log(slow / Math.max(fast, Math.min(slow, cm)))) / Math.log(slow / fast); };
 const TICKS = Array.from({ length: 41 }, (_, i) => `<i${i % 5 ? '' : ' class="big"'}></i>`).join('');
 const scale = (inner) => `<div class="scale"><div class="ticks" aria-hidden="true">${TICKS}</div>${inner}<div class="ends" aria-hidden="true"><span>Slower</span><span>Faster</span></div></div>`;
+
+/** Where the controller numbers come from and how to use them. */
+const padHelp = (g, slow) => `<p>${g.def ? `Guides don’t agree on a number for ${g.id === 'other' ? 'every game' : esc(g.name)}, so go by the default. Put the sensitivity back to default, then set it to ${written(g, 0, slow)} of that. If the default is 10, that’s ${(padValue(g, slow) / 10).toFixed(1)}.` : 'You find these in the game’s controller settings. They start from player guides, not from the makers of the game.'} ${g.note ? esc(g.note.replace('SCALE', Math.max(1, Math.round(g.old / slow)))) : ''}</p>
+  <p><b>Check it:</b> push the stick all the way and try to stop right on a door or a pole behind you. If you keep going past it, go one step lower.</p>`;
+const STICK_TEST = `<article class="box"><div class="in stick"><h3>Test your stick</h3><p class="how">Connect your controller to this device and press any button on it.</p>
+  <svg class="view" viewBox="-110 -110 220 220" aria-hidden="true"><circle r="100"/><circle class="zone" r="0"/><circle class="dot" r="9"/></svg><button type="button" class="go" disabled>Measure my drift</button><p class="turned" role="status"></p></div></article>`;
+/** Shows the right stick live, and measures how far from the middle it rests. */
+function stickTest(box, g) {
+  const $ = (q) => box.querySelector(q), dot = $('.dot'), out = $('.turned'), go = $('.go');
+  let far = null, until = 0, seen = false;
+  const tick = () => {
+    if (!box.isConnected) return;
+    requestAnimationFrame(tick);
+    const p = [...(navigator.getGamepads?.() ?? [])].find((q) => q?.connected && q.axes.length >= 4);
+    if (!!p !== seen) { seen = !!p; $('.how').textContent = seen ? 'This is your right stick. Move it around, then let go and measure.' : 'Connect your controller to this device and press any button on it.'; if (far === null) go.disabled = !seen; }
+    if (!p) return;
+    const [x, y] = [p.axes[2], p.axes[3]];
+    dot.setAttribute('cx', x * 100); dot.setAttribute('cy', y * 100);
+    if (far === null) return;
+    far = Math.max(far, Math.hypot(x, y));
+    if (performance.now() < until) return;
+    const off = far * 100, need = Math.ceil(off) + 2;
+    $('.zone').setAttribute('r', Math.min(100, need));
+    out.textContent = off > 40 ? 'The stick was being pushed. Let go of it and measure again.' : `Your stick rests ${off.toFixed(1)} away from the middle, out of 100. A deadzone of about ${g.id === 'destiny-2' ? (need / 100).toFixed(2) : need} is enough${g.dead && !Array.isArray(g.dead[0]) ? ', so use that instead of the one above' : ' in games that use numbers'}.`;
+    far = null; go.disabled = false;
+  };
+  go.addEventListener('click', () => { far = 0; until = performance.now() + 2000; go.disabled = true; out.textContent = 'Let go of the stick'; });
+  tick();
+}
 
 /**
  * logo(id) draws a game's logo, game() gives the game picked on the page or null, and
@@ -35,6 +70,7 @@ const scale = (inner) => `<div class="scale"><div class="ticks" aria-hidden="tru
 export function setupFinder(box, { logo, game, weak }) {
   const $ = (q) => box.querySelector(q), start = $('.begin'), quiz = $('.quiz'), result = $('.match'), again = $('.last');
   let a = {}, step = 0;
+  const list = () => QUESTIONS.filter((q) => !q.on || q.on === (a.device ?? 'mouse'));
 
   const show = (which) => { start.hidden = which !== 'start'; quiz.hidden = which !== 'quiz'; result.hidden = which !== 'result'; again.hidden = !saved(); };
   const begin = () => {
@@ -48,30 +84,31 @@ export function setupFinder(box, { logo, game, weak }) {
   };
 
   function ask() {
-    const q = QUESTIONS[step], hint = q.id === 'problem' ? weak() : null, had = a[q.id] ?? (q.id === 'game' ? game() : null);
-    $('.step').textContent = `Question ${step + 1} of ${QUESTIONS.length}`;
+    const all = list(), q = all[step], hint = q.id === 'problem' ? weak() : null, had = a[q.id] ?? (q.id === 'game' ? game() : null);
+    $('.step').textContent = `Question ${step + 1} of ${all.length}`;
     $('.back').style.visibility = step ? '' : 'hidden';
-    const g = sensGame(a.game);
-    $('.q').innerHTML = `<h3 tabindex="-1">${q.ask}</h3><div class="options ${q.id}">${q.options(a).map(([id, name, note]) => `<button type="button" data-id="${id}" aria-pressed="${id === had}">${q.id === 'game' && id !== 'other' ? logo(id, esc(name)) : `<span>${esc(name)}${note ? `<small>${esc(note)}</small>` : ''}${id === hint ? '<small class="seen">Your last clip shows this</small>' : ''}</span>`}</button>`).join('')}</div>
-      ${q.id === 'current' && g.yaw ? `<form class="exact" novalidate><p>Know your numbers? You’ll get a better match.</p><label>Mouse DPI<input name="dpi" inputmode="numeric" autocomplete="off" placeholder="800" value="${a.dpi ?? ''}"></label><label>${esc(g.name)} sensitivity<input name="sens" inputmode="decimal" autocomplete="off" placeholder="${toSens(g, 800, g.mid).toFixed(g.dp)}" value="${a.sens ?? ''}"></label><button class="btn">Use these</button><p class="err" role="alert" hidden></p></form>` : ''}`;
+    const g = step > 1 ? gameOn(a.device, a.game) : null;
+    $('.q').innerHTML = `<h3 tabindex="-1">${q.ask}</h3><div class="options ${q.id}">${q.options(a).map(([id, name, note]) => `<button type="button" data-id="${id}" aria-pressed="${id === had}">${q.id === 'game' && id !== 'other' ? `${logo(id === 'roblox' ? 'arsenal' : id, esc(name))}${['destiny-2', 'tf2', 'krunker'].includes(id) ? `<small aria-hidden="true">${esc(name)}</small>` : ''}` : `<span>${esc(name)}${note ? `<small>${esc(note)}</small>` : ''}${id === hint ? '<small class="seen">Your last clip shows this</small>' : ''}</span>${q.id === 'device' ? (id === 'pad' ? STICKS : MOUSE) : ''}`}</button>`).join('')}</div>
+      ${q.id === 'current' && (g.yaw || (g.pad && !g.def)) ? `<form class="exact${g.pad ? ' one' : ''}" novalidate><p>Know your ${g.pad ? 'number' : 'numbers'}? You’ll get a better match.</p>${g.pad ? '' : `<label>Mouse DPI<input name="dpi" inputmode="numeric" autocomplete="off" placeholder="${dpiFor(g)}" value="${a.dpi ?? ''}"></label>`}<label>${g.pad ? `${esc(g.name)}: ${esc(g.set[0][0].toLowerCase())}` : `${esc(g.name)} sensitivity`}<input name="sens" inputmode="decimal" autocomplete="off" placeholder="${g.pad ? g.look : toSens(g, dpiFor(g), g.mid).toFixed(g.dp)}" value="${a.sens ?? ''}"></label><button class="btn">Use ${g.pad ? 'this' : 'these'}</button><p class="err" role="alert" hidden></p></form>` : ''}`;
     $('.q h3').focus({ preventScroll: true });
     pin();
   }
   /** The marker on the scale moves a little with every answer. */
-  function pin() { const p = $('.quiz .me'); p.style.left = `${place(match(a).cm)}%`; p.style.opacity = step ? 1 : 0; }
+  function pin() { const p = $('.quiz .me'); if (step > 1) p.style.left = `${place(gameOn(a.device, a.game), match(a).cm)}%`; p.style.opacity = step > 1 ? 1 : 0; }
 
   function answer(id, value) {
+    if (id === 'device' && a.device !== value) { a = {}; }
     if (id === 'game' && a.game !== value) { delete a.current; delete a.dpi; delete a.sens; }
     a[id] = value;
-    if (++step < QUESTIONS.length) return ask();
+    if (++step < list().length) return ask();
     save(a);
     reveal();
   }
-  quiz.addEventListener('click', (e) => { const b = e.target.closest('.options button'); if (b) answer(QUESTIONS[step].id, b.dataset.id); });
+  quiz.addEventListener('click', (e) => { const b = e.target.closest('.options button'); if (b) answer(list()[step].id, b.dataset.id); });
   quiz.addEventListener('submit', (e) => {
     e.preventDefault();
-    const num = (n) => +e.target[n].value.trim().replace(',', '.').replace('%', ''), dpi = num('dpi'), sens = num('sens'), g = sensGame(a.game), cm = toCm(g, dpi, sens);
-    const bad = !(dpi >= 100 && dpi <= 36000) ? 'Type your mouse DPI, a number from 100 to 36000. Most mice use 400, 800 or 1600.' : !(sens > 0) ? `Type your ${g.name} sensitivity as a number.` : cm < 4 || cm > 400 ? `Those two don’t go together. At ${dpi} DPI, a normal ${g.name} setting is about ${written(g, dpi, g.mid)}.` : '';
+    const num = (n) => +e.target[n].value.trim().replace(',', '.').replace('%', ''), g = gameOn(a.device, a.game), dpi = g.pad ? 800 : num('dpi'), sens = num('sens'), cm = toCm(g, dpi, sens);
+    const bad = !(dpi >= 100 && dpi <= 36000) ? 'Type your mouse DPI, a number from 100 to 36000. Most mice use 400, 800 or 1600.' : !(sens > 0) ? `Type your ${g.name} sensitivity as a number.` : g.pad ? (sens > g.max || cm > 12 ? `That doesn’t look right. A normal ${g.name} setting is about ${padText(g, g.look)}.` : '') : cm < 4 || cm > 400 ? `Those two don’t go together. At ${dpi} DPI, a normal ${g.name} setting is about ${written(g, dpi, g.mid)}.` : '';
     const err = e.target.querySelector('.err');
     err.textContent = bad; err.hidden = !bad;
     if (bad) return e.target[dpi >= 100 && dpi <= 36000 ? 'sens' : 'dpi'].focus();
@@ -80,36 +117,48 @@ export function setupFinder(box, { logo, game, weak }) {
   });
 
   function reveal() {
-    const g = sensGame(a.game), m = match(a), type = typeOf(m.cm), room = ROOM[a.room], turn = Math.round(m.cm), before = m.exact ? 'Now' : 'Now, roughly';
-    let dpi = a.dpi ?? 800;
+    const g = gameOn(a.device, a.game), pad = g.pad, m = match(a), type = typeOf(g, m.cm), room = ROOM[a.room] ?? 40, turn = Math.round(m.cm), before = m.exact ? 'Now' : 'Now, roughly';
+    let dpi = a.dpi ?? dpiFor(g);
     const ratio = m.now ? m.cm / m.now : 1, change = !m.now ? '' : Math.abs(ratio - 1) < 0.03 ? 'You’re already on the right setting. Keep it.' : `That’s ${ratio > 1.25 || ratio < 0.8 ? 'a lot' : 'a bit'} ${ratio > 1 ? 'slower' : 'faster'} than what you play on now.`;
-    const pros = g.pros && [place(g.pros[1]), place(g.pros[0])];
+    const pros = g.pros && [place(g, g.pros[1]), place(g, g.pros[0])], mine = pad ? padSettings(g, m.cm, a) : null, short = (t) => t.split(',')[0];
     result.innerHTML = `
-      <h2 tabindex="-1">${g.yaw ? `Your ${esc(g.name)} sensitivity` : 'One full turn should take'}</h2>
-      <div class="number"></div>
+      <h2 tabindex="-1">${g.id === 'other' ? 'Your settings' : `Your ${esc(g.name)} settings`}</h2>
+      <div class="duo${pad ? ' sticks' : ''}">${pad ? mine.slice(0, 2).map(([name, v]) => `<div><span>${esc(short(name))}</span><b>${v}</b></div>`).join('') : `<div><span>Mouse DPI</span><b class="big-dpi"></b></div><div><span>${g.yaw ? `${esc(g.name)} sensitivity` : 'Mouse for a full turn'}</span><b class="number"></b></div>`}</div>
       <p class="name">${type.name}</p>
       <p class="say">${type.text}</p>${change ? `<p class="say">${change}</p>` : ''}
       <div class="dial">
-        ${g.yaw ? `<div class="dpi"><span id="dpiName">Mouse DPI</span><div role="group" aria-labelledby="dpiName">${[400, 800, 1600, 3200].map((d) => `<button type="button" data-dpi="${d}">${d}</button>`).join('')}</div><input inputmode="numeric" autocomplete="off" aria-label="Another DPI" value="${dpi}"></div>` : ''}
-        ${scale(`${pros ? `<div class="pros" style="left:${pros[0]}%;width:${pros[1] - pros[0]}%"></div>` : ''}${m.now ? `<b class="pin now" style="left:${place(m.now)}%"></b>` : ''}<b class="pin me" style="left:${place(m.now ?? g.mid)}%"></b>`)}
-        <div class="key"><span><i class="k-me"></i>Your match, ${turn} cm for a full turn</span>${m.now ? `<span><i class="k-now"></i>${before}, ${Math.round(m.now)} cm</span>` : ''}${pros ? `<span><i class="k-pros"></i>Where half of ${esc(g.name)} pros play</span>` : ''}</div>
+        ${pad ? '' : `<div class="dpi"><span id="dpiName">Mouse on a different DPI?</span><div role="group" aria-labelledby="dpiName">${[400, 800, 1600, 3200].map((d) => `<button type="button" data-dpi="${d}">${d}</button>`).join('')}</div><input inputmode="numeric" autocomplete="off" aria-label="Another DPI" value="${dpi}"></div>`}
+        ${scale(`<div class="marks" aria-hidden="true"></div>${pros ? `<div class="pros" style="left:${pros[0]}%;width:${pros[1] - pros[0]}%"></div>` : ''}${m.now ? `<b class="pin now" style="left:${place(g, m.now)}%"></b>` : ''}<b class="pin me" style="left:${place(g, m.now ?? g.mid)}%"></b>`)}
+        <div class="key"><span><i class="k-me"></i>Your match${pad ? '' : `, ${turn} cm for a full turn`}</span>${m.now ? `<span><i class="k-now"></i>${before}${pad ? '' : `, ${Math.round(m.now)} cm`}</span>` : ''}${pros ? `<span><i class="k-pros"></i>Where half of ${esc(g.name)} pros play</span>` : ''}</div>
       </div>
       <div class="boxes">
-        <article class="box"><div class="in"><h3>Feel the difference</h3><p>Slide the mouse across your mat and watch how far you turn.</p>
+        <article class="box"><div class="in"><h3>Type these in</h3><dl class="games-list type-in"></dl>
+          ${pad ? padHelp(g, m.cm) : `<p>Set the DPI in your mouse’s own app, like Logitech G HUB or Razer Synapse. ${g.id === 'roblox' ? 'Set the camera sensitivity in the Roblox menu, under Settings. Rivals has a second sensitivity of its own, so leave that on 100%.' : ''}</p>
+          <p><b>Check it:</b> ${g.id === 'other' ? 'put' : `in ${esc(g.name)}, put`} a ruler next to your mouse and slide ${turn} cm. You should turn all the way round once. ${g.rough ? 'This game’s scale was measured by players and isn’t official, so if you turn too far, go a little lower.' : 'If you turn too far, go a little lower.'}</p>`}</div></article>
+        <article class="box"><div class="in"><h3>${g.id === 'other' ? 'Sensitivity' : esc(g.name)} chart</h3><p class="at"></p><dl class="games-list chart"></dl></div></article>
+        ${pad ? STICK_TEST : `<article class="box"><div class="in"><h3>Feel the difference</h3><p>Slide the mouse across your mat and watch how far you turn.</p>
           <svg class="view" viewBox="-110 -110 220 220" aria-hidden="true"><circle r="100"/><path class="was" d="M0 0L-22-92A95 95 0 0 1 22-92z"/><path class="is" d="M0 0L-22-92A95 95 0 0 1 22-92z"/><circle class="you" r="13"/></svg>
-          <label class="mat"><input type="range" min="0" max="${room}" step="0.5" value="${(m.cm / 4).toFixed(1)}" aria-label="Mouse movement in centimetres"></label><p class="turned" role="status"></p></div></article>
+          <label class="mat"><input type="range" min="0" max="${room}" step="0.5" value="${(m.cm / 4).toFixed(1)}" aria-label="Mouse movement in centimetres"></label><p class="turned" role="status"></p></div></article>`}
         <article class="box"><div class="in"><h3>Why this one fits you</h3><ul class="why">${m.reasons.map((r) => `<li><b>${esc(r.title)}</b><em>${r.way}</em><span>${esc(r.text)}</span></li>`).join('')}</ul></div></article>
-        <article class="box"><div class="in"><h3>Test it against two others</h3><p>${g.yaw ? 'Nobody can know your perfect number from questions alone, so prove it. Play a few rounds on each of these and keep the one that feels best.' : `Put a ruler next to your mouse. Change the setting until moving the mouse ${turn} cm turns you all the way round once.`}</p>
+        <article class="box"><div class="in"><h3>Test it against two others</h3><p>Nobody can know your perfect number from questions alone, so prove it. Play a few rounds on each of these and keep the one that feels best.</p>
           <dl class="three"></dl><button type="button" class="go try">Compare a clip of each</button><p>Record one clip on your old setting and one on the new one. The site shows which scores better.</p></div></article>
-        <article class="box"><div class="in"><h3>The same aim in other games</h3><p class="at"></p><dl class="games-list"></dl></div></article>
+        <article class="box"><div class="in"><h3>The same aim in other games</h3><p class="same"></p><dl class="games-list others"></dl></div></article>
       </div>
       <div class="acts"><button type="button" class="quiet copy">Copy my result</button><button type="button" class="quiet redo">Answer again</button></div>`;
 
+    const row = ([name, value, on]) => `<div${on ? ' class="mine"' : ''}><dt>${esc(name)}</dt><dd>${value}</dd></div>`;
     const fill = () => {
-      $('.number').textContent = written(g, dpi, m.cm);
-      $('.three').innerHTML = [['Slower', 1.12], ['Your match', 1], ['Faster', 1 / 1.12]].map(([name, k]) => `<div${k === 1 ? ' class="mine"' : ''}><dt>${name}</dt><dd>${written(g, dpi, m.cm * k)}</dd></div>`).join('');
-      $('.at').textContent = `Turning takes the same ${turn} cm in all of them, at ${dpi} DPI.`;
-      $('.games-list').innerHTML = SENS.filter((q) => q.yaw && q !== g).map((q) => `<div><dt>${esc(q.name)}</dt><dd>${written(q, dpi, m.cm)}</dd></div>`).join('');
+      const value = written(g, dpi, m.cm);
+      if (!pad) { $('.number').textContent = value; $('.big-dpi').textContent = dpi; }
+      $('.type-in').innerHTML = (mine ?? [['Mouse DPI', dpi], ...g.set.map(([name, fixed]) => [name, fixed ?? value])]).map((q) => row(q)).join('');
+      const band = bandOf(g, m.cm).id;
+      $('.chart').innerHTML = chart(g).map((b) => row([b.name, span(g, dpi, b), b.id === band])).join('');
+      // The scale speaks the game's own numbers.
+      $('.match .marks').innerHTML = (pad ? [1.75, 1.35, 1, 0.75, 0.56] : [80, 60, 45, 34, 25.500, 19]).map((cm) => `<span style="left:${place(g, cm)}%">${written(g, dpi, cm)}</span>`).join('');
+      $('.three').innerHTML = [['Slower', 1.12, -1], ['Your match', 1, 0], ['Faster', 1 / 1.12, 1]].map(([name, k, up]) => row([name, pad ? padText(g, Math.max(g.step, Math.min(g.max, padValue(g, m.cm) + up * Math.max(g.step, Math.round((padValue(g, m.cm) * 0.1) / g.step) * g.step)))) : written(g, dpi, m.cm * k), !up])).join('');
+      $('.at').textContent = pad ? (g.def ? 'How far to go from the game’s default.' : `What counts as low and high in ${g.name} on controller.`) : g.yaw ? `What counts as low and high in ${g.name}, with your mouse on ${dpi} DPI.` : 'How far the mouse moves for one full turn.';
+      $('.same').textContent = pad ? 'The same step from normal in each game. Controllers have no exact way to convert, so test these.' : `A full turn takes the same ${turn} cm in all of them, at ${dpi} DPI.`;
+      $('.others').innerHTML = gamesOn(a.device).filter((q) => q.id !== 'other' && q.id !== g.id && !q.def).map((q) => `<div><dt>${esc(q.name)}</dt><dd>${written(q, dpi, m.cm)}</dd></div>`).join('');
       for (const b of result.querySelectorAll('[data-dpi]')) b.setAttribute('aria-pressed', +b.dataset.dpi === dpi);
     };
     const field = $('.dpi input');
@@ -117,24 +166,25 @@ export function setupFinder(box, { logo, game, weak }) {
     field?.addEventListener('input', () => { const v = +field.value; if (v >= 100 && v <= 36000) { dpi = v; fill(); } });
     field?.addEventListener('blur', () => { field.value = dpi; });
 
+    if (pad) stickTest($('.stick'), g);
     const slide = $('.mat input'), spin = () => {
       const by = (cm) => (slide.value / cm) * 360;
       $('.is').style.transform = `rotate(${by(m.cm)}deg)`;
       $('.was').style.transform = `rotate(${by(m.now ?? m.cm)}deg)`;
       $('.turned').textContent = `${+slide.value} cm turns you ${Math.round(by(m.cm))}°${m.now ? `. ${m.exact ? 'Before' : 'Before, roughly'} ${Math.round(by(m.now))}°` : ''}`;
     };
-    slide.addEventListener('input', spin);
+    slide?.addEventListener('input', spin);
     $('.try').addEventListener('click', () => { document.getElementById('versus').scrollIntoView(); document.querySelector('#versus input[type=file]').focus({ preventScroll: true }); });
     $('.redo').addEventListener('click', begin);
     $('.copy').addEventListener('click', async (e) => {
-      const text = `My ${g.yaw ? `${g.name} sensitivity: ${written(g, dpi, m.cm)} at ${dpi} DPI` : 'sensitivity'} (${turn} cm for a full turn). I’m a ${type.name}. Find yours: ${LINK}`;
+      const text = pad ? `My ${g.id === 'other' ? '' : `${g.name} `}controller settings: ${mine.map(([k, v]) => `${k} ${v}`).join(', ')}. I’m a ${type.name}. Find yours: ${LINK}` : `My ${g.id === 'other' ? '' : `${g.name} `}settings: ${dpi} DPI${g.yaw ? `, sensitivity ${written(g, dpi, m.cm)}` : ''} (${turn} cm for a full turn). I’m a ${type.name}. Find yours: ${LINK}`;
       try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; } catch { e.target.textContent = text; }
     });
-    fill(); spin(); show('result');
+    fill(); if (slide) spin(); show('result');
     box.scrollIntoView();
     result.querySelector('h2').focus({ preventScroll: true });
     // The marker travels from what they play on now to their match.
-    requestAnimationFrame(() => requestAnimationFrame(() => { const p = $('.match .me'); if (p) p.style.left = `${place(m.cm)}%`; }));
+    requestAnimationFrame(() => requestAnimationFrame(() => { const p = $('.match .me'); if (p) p.style.left = `${place(g, m.cm)}%`; }));
   }
 
   $('.begin .go').addEventListener('click', begin);
