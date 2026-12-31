@@ -145,14 +145,36 @@ export function followCount(reads) {
     if (d > 3 && reads[i].t - reads[i - 1].t < 0.06 && reads[i].v !== null && reads[i - 1].v !== null) continue;
     if (d > 0 && d <= 4) for (let n = 0; n < d; n++) shots.push({ i, t: reads[i - 1].t + ((reads[i].t - reads[i - 1].t) * (n + 1)) / d, left: counts[i - 1] - n - 1 });
   }
+  for (let k = shots.length - 1; k > 0; k--) {
+    const a = shots[k - 1], b = shots[k];
+    if (b.t - a.t > 0.06 || b.left !== a.left - 1) continue;
+    // Two drops at once, while the number was only half readable: the second one came when the reading changed.
+    let j = b.i;
+    while (j + 1 < reads.length && reads[j + 1].v === reads[b.i].v) j++;
+    if (reads[b.i].v !== b.left && reads[j + 1]?.v === b.left && reads[j + 1].t - b.t > 0.06 && reads[j + 1].t - b.t < 1.2 && counts[j + 1] === b.left) { b.i = j + 1; b.t = reads[j + 1].t; a.sure = true; continue; }
+    // Or another number had been standing there for a while: the gun was reloaded or swapped, not fired twice in one frame.
+    let m = k - 1;
+    while (m > 0 && shots[m].t - shots[m - 1].t <= 0.06 && shots[m].left === shots[m - 1].left - 1) m--;
+    let q = shots[m].i - 1;
+    while (q >= 0 && reads[q].v !== shots[m].left + 1) q--;
+    const other = reads.slice(q + 1, shots[m].i).filter((r) => r.v !== null);
+    if (other.length >= 5 && a.t - (reads[q]?.t ?? -1) > 0.3) { a.no = b.no = true; }
+  }
+  // A shot is the moment the reading changed. While a number is only half readable, step back to that moment.
+  for (const [k, s] of shots.entries()) {
+    let j = s.i;
+    while (j > 1 && reads[j].v !== null && reads[j].v === reads[j - 1].v && s.t - reads[j].t < 0.6) j--;
+    if (j < s.i && reads[j].v !== null && reads[j].v !== reads[j - 1].v && counts[j] === s.left + 1 && reads[j].v !== counts[j] && reads[j].t > (shots[k - 1]?.t ?? -1) + 0.05) s.t = reads[j].t;
+  }
   // The count must really have been read at the value a run of drops ends on. If it was not, this was a reload, not shots.
   const backed = (s) => { let hit = 0; for (let j = s.i; j < reads.length && counts[j] === s.left && reads[j].t - s.t < 1.5; j++) if (reads[j].v === s.left) hit++; return hit > 0; };
   for (let k = shots.length - 1, ok = true; k >= 0; k--) {
     const next = shots[k + 1];
     if (!next || next.t - shots[k].t > 0.2 || next.left !== shots[k].left - 1) ok = backed(shots[k]); else ok = ok || backed(shots[k]);
+    if (shots[k].sure) ok = true;
     shots[k].ok = ok;
   }
-  const kept = shots.filter((s) => s.ok).map(({ t, left }) => ({ t, left }));
+  const kept = shots.filter((s) => s.ok && !s.no).map(({ t, left }) => ({ t, left }));
   return { shots: kept, counts, sure: read ? right / read : 0, seen: read / reads.length };
 }
 

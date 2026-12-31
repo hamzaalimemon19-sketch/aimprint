@@ -54,7 +54,7 @@
           <div class="ammo-layer" id="ammoLayer" hidden><p>Drag a box around your ammo number</p><i id="ammoBox"></i></div>
           <div class="aim-layer" id="aimLayer" hidden><p>Tap where your crosshair is</p></div>
         </div>
-        <div class="live" id="live" hidden><b id="liveStage" role="status">Getting ready</b><span class="bar"><i id="liveBar"></i></span><span id="liveShots"></span><button type="button" id="cancel" class="quiet">Stop</button></div>
+        <div class="live" id="live" hidden><b id="liveStage" role="status">Getting ready</b><span class="bar"><i id="liveBar"></i></span><span id="livePct"></span><span id="liveShots"></span><button type="button" id="cancel" class="quiet">Stop</button></div>
       </div>
 
       <div class="panel">
@@ -136,7 +136,7 @@
           <div class="data" id="data-dash"><p class="empty">Add a clip to see your numbers here.</p></div>
           <h3>How it works</h3>
           <p>Accuracy is hits divided by the shots that could be judged. The site works out your game from the look of your screen and reads the ammo number on every frame. Each time it drops by one, that is one shot. If there is no ammo number to read, it listens for the bang of your gun.</p>
-          <p>A damage number, a hitmarker or a kill proves a hit. With no proof on screen, it’s a hit if your crosshair was on the enemy and a miss if it wasn’t. If it can’t tell, it says “Not sure” and leaves the shot out.</p>
+          <p>A damage number, a hitmarker or a kill proves a hit. In games that always show one, like Fortnite, Call of Duty and Apex, a shot with none is a miss, unless your crosshair was on an enemy for nearly every shot and no signs could be read. Counter-Strike and Valorant show no hitmarkers, so there it’s a hit if your crosshair was on the enemy and a miss if it wasn’t. If it can’t tell, it says “Not sure” and leaves the shot out.</p>
           <p>Games don’t put their hit data in a video, so this is a careful reading and not the game’s own number. In Valorant and CS2, bullets also spread away from the crosshair, so shots judged by aim are an estimate.</p>
         </div>
       </article>

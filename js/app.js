@@ -26,7 +26,7 @@ const game = () => (S.raw?.game ? gameById(S.raw.game) : picked() ?? gameById('o
 
 /* ---------- picking a game ---------- */
 // Games that share a logo, and how wide each one is drawn so they all look about the same size.
-const LOGO = { fortnite: 'fortnite', cod: 'cod', cs2: 'cs2', valorant: 'valorant', warzone: 'cod', 'cod-mobile': 'cod', apex: 'apex', pubg: 'pubg', r6: 'r6', tarkov: 'tarkov', 'the-finals': 'the-finals', krunker: 'krunker', overwatch: 'overwatch', 'marvel-rivals': 'marvel-rivals', tf2: 'tf2', 'destiny-2': 'destiny-2',
+const LOGO = { fortnite: 'fortnite', cod: 'cod', cs2: 'cs2', valorant: 'valorant', warzone: 'cod', 'cod-mobile': 'cod', apex: 'apex', pubg: 'pubg', r6: 'r6', tarkov: 'tarkov', 'the-finals': 'the-finals', krunker: 'krunker', halo: 'halo', 'free-fire': 'free-fire', battlefield: 'battlefield', overwatch: 'overwatch', 'marvel-rivals': 'marvel-rivals', tf2: 'tf2', 'destiny-2': 'destiny-2',
   ...Object.fromEntries(['rivals-roblox', 'arsenal', 'phantom-forces', 'hypershot', 'frontlines', 'counter-blox'].map((k) => [k, 'roblox'])) };
 const logo = (id, alt = '') => (LOGO[id] ? `<img src="logos/${LOGO[id]}.svg" alt="${alt}" decoding="async">` : '');
 const READS = {
@@ -35,7 +35,7 @@ const READS = {
   cs2: 'Reads your ammo, crosshair and stops',
   valorant: 'Reads your ammo, kills and abilities',
 };
-const WALL = ['rivals-roblox', 'apex', 'marvel-rivals', 'overwatch', 'r6', 'pubg', 'the-finals', 'tarkov', 'tf2', 'destiny-2', 'krunker'];
+const WALL = ['rivals-roblox', 'apex', 'marvel-rivals', 'overwatch', 'r6', 'pubg', 'the-finals', 'tarkov', 'tf2', 'destiny-2', 'krunker', 'battlefield', 'halo', 'free-fire'];
 const tick = '<svg class="tick" viewBox="0 0 40 40" aria-hidden="true"><path d="M8 21l8 8 16-18"/></svg>';
 $('tiles').innerHTML = GAMES.slice(0, 4).map((g) => `<button type="button" class="card" data-id="${g.id}">${logo(g.id, esc(g.name))}<span>${READS[g.id]}</span>${tick}</button>`).join('');
 $('wall').innerHTML = WALL.map((id) => `<button type="button" data-id="${id}" class="w-${LOGO[id]}">${logo(id, LOGO[id] === 'roblox' ? 'Roblox' : esc(gameById(id).name))}<span>${esc(gameById(id).name)}</span></button>`).join('');
@@ -216,7 +216,7 @@ function picture() {
 
 /* ---------- overlay on the clip ---------- */
 function clearOverlay() { overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height); }
-function drawOverlay(target, verdict, { fade = 1, pulse = 0 } = {}) {
+function drawOverlay(target, verdict) {
   const p = picture(), d = Math.min(2, devicePixelRatio || 1);
   if (overlay.width !== Math.round(p.W * d) || overlay.height !== Math.round(p.H * d)) { overlay.width = Math.round(p.W * d); overlay.height = Math.round(p.H * d); }
   const g = overlay.getContext('2d');
@@ -228,17 +228,38 @@ function drawOverlay(target, verdict, { fade = 1, pulse = 0 } = {}) {
   g.lineCap = 'round'; g.lineJoin = 'round';
   // A dark line under each bright one keeps it readable on any background.
   const ink = (path, w, c) => { g.beginPath(); path(); g.lineWidth = w + 2.5; g.strokeStyle = '#0b0b0b99'; g.stroke(); g.lineWidth = w; g.strokeStyle = c; g.stroke(); };
-  ink(() => g.arc(cx, cy, H * (0.042 + pulse * 0.022), 0, 7), 2 + pulse * 2, pulse ? '#ffd9a0' : '#ffffff');
-  if (target && fade > 0) {
-    const w = Math.max(target.w * H, 12), h = Math.max(target.h * H, 18), x = cx + target.x * H - w / 2, y = cy + target.y * H - h / 2, c = Math.min(w, h) * 0.3;
-    g.globalAlpha = fade;
+  // Where the shot goes: a small cross, so the only thing drawn around anything is the mark around the enemy.
+  const r = Math.max(4, H * 0.011);
+  ink(() => { g.moveTo(cx - r, cy); g.lineTo(cx + r, cy); g.moveTo(cx, cy - r); g.lineTo(cx, cy + r); }, 1.5, '#ffffff');
+  if (target) {
+    const w = Math.max(target.w * H + 6, 16), h = Math.max(target.h * H + 6, 22), x = cx + target.x * H - w / 2, y = cy + target.y * H - h / 2, c = Math.min(w, h) * 0.3;
     ink(() => { for (const [a, b, sx, sy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) { g.moveTo(a + c * sx, b); g.lineTo(a, b); g.lineTo(a, b + c * sy); } }, 3, col);
-    if (target.head) {
-      const q = target.head, r = Math.max(5, (Math.max(q.w, q.h) * H) / 2 + 2);
-      ink(() => { const X = cx + q.x * H, Y = cy + q.y * H; g.moveTo(X + r, Y); g.arc(X, Y, r, 0, 7); }, 1.5, col);
-    }
-    g.globalAlpha = 1;
   }
+}
+/** The enemy's place at any moment of a measured clip, sliding evenly between the measured frames. */
+function enemyAt(t) {
+  const f = S.raw.frames;
+  let a = 0, b = f.length - 1;
+  if (t < f[0].t - 0.05 || t > f[b].t + 0.05) return null;
+  while (b - a > 1) { const m = (a + b) >> 1; f[m].t <= t ? a = m : b = m; }
+  const p = f[a].target, q = f[b].target;
+  if (!p || !q || p.id !== q.id) return Math.abs(f[a].t - t) < Math.abs(f[b].t - t) ? p : q;
+  const u = Math.max(0, Math.min(1, (t - f[a].t) / (f[b].t - f[a].t || 1))), mid = (k) => p[k] + (q[k] - p[k]) * u;
+  return { ...p, x: mid('x'), y: mid('y'), w: mid('w'), h: mid('h') };
+}
+/** While a measured clip plays, the mark stays on the enemy, frame by frame. */
+let watching = 0;
+function watch() {
+  const mine = ++watching;
+  const step = (t) => {
+    if (mine !== watching || S.run || !S.raw || video.paused) return;
+    const shot = S.rep?.shots.findLast((s) => t >= s.t - 0.02 && t - s.t < 0.22), box = enemyAt(t);
+    box ? drawOverlay(box, shot && shot.verdict !== 'unsure' ? shot.verdict : null) : clearOverlay();
+    again();
+  };
+  const again = () => (video.requestVideoFrameCallback ? video.requestVideoFrameCallback((_, m) => step(m.mediaTime)) : requestAnimationFrame(() => step(video.currentTime)));
+  clearOverlay();
+  again();
 }
 
 /* ---------- measuring ---------- */
@@ -253,7 +274,7 @@ async function run() {
   document.body.classList.add('busy');
   const start = +$('from').value, end = Math.min(video.duration - 0.02, start + +$('len').value);
   video.controls = false;
-  $('live').hidden = false; $('liveBar').style.transform = 'scaleX(0)'; $('liveShots').textContent = '';
+  $('live').hidden = false; $('liveBar').style.transform = 'scaleX(0)'; $('liveShots').textContent = $('livePct').textContent = '';
   clearOverlay();
   $('go').disabled = true; $('go').textContent = 'Measuring your aim';
   $('setup').inert = true; $('demo').disabled = true;
@@ -264,11 +285,11 @@ async function run() {
     S.raw = await analyze(video, S.blob, { start, end, game: picked(), isDemo: S.isDemo, rect: S.rect, aim: S.aim, ammoBox: S.box, screen: $('screen'), signal: ctl.signal }, {
       onStage(text) { $('liveStage').textContent = text; },
       onShow(p) {
-        $('screen').hidden = false;
         $('liveBar').style.transform = `scaleX(${p.done})`;
+        if (p.done) $('livePct').textContent = `${Math.round(p.done * 100)}%`;
         const n = `${p.shots} ${p.shots === 1 ? 'shot' : 'shots'}`;
         if (p.shots && $('liveShots').textContent !== n) $('liveShots').textContent = n;
-        drawOverlay(p.box, null, p);
+        if (p.box !== undefined) { $('screen').hidden = false; p.box ? drawOverlay(p.box) : clearOverlay(); }
       },
     });
     Object.assign(S, { edits: {}, added: [], threshold: 0.55, sel: null });
@@ -441,7 +462,7 @@ function goTo(t, shot) {
   const f = S.raw.frames.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
   video.addEventListener('seeked', () => drawOverlay(s ? s.target : f.target, s?.verdict), { once: true });
 }
-video.addEventListener('play', () => { if (!S.run) clearOverlay(); });
+video.addEventListener('play', () => { if (!S.run && S.raw) watch(); });
 video.addEventListener('timeupdate', () => { if (S.raw && !S.run && $('head')) $('head').style.left = `${Math.max(0, Math.min(100, ((video.currentTime - S.raw.start) / (S.raw.end - S.raw.start)) * 100))}%`; });
 
 $('results').addEventListener('click', async (e) => {
@@ -476,7 +497,7 @@ $('results').addEventListener('pointermove', (e) => {
   const shot = S.rep.shots.reduce((a, b) => (Math.abs(b.t - t) < Math.abs((a?.t ?? 1e9) - t) ? b : a), null), near = shot && Math.abs(shot.t - t) < (S.raw.end - S.raw.start) / 90;
   const x = PL + ((t - S.raw.start) / (S.raw.end - S.raw.start)) * (CW - PL - PR);
   $('cross').setAttribute('transform', `translate(${x.toFixed(1)} 0)`);
-  $('tip').innerHTML = `<b>${precise(t)}</b>${p.d === null ? 'No enemy in view' : `${(p.d * 100).toFixed(1)}% from the head`}${near ? `<br>Shot: ${{ hit: 'hit', miss: 'miss', unsure: 'not sure' }[shot.verdict]}` : ''}`;
+  $('tip').innerHTML = `<b>${precise(t)}</b>${p.d === null ? 'No enemy in view' : `${(p.d * 100).toFixed(1)}% from the enemy`}${near ? `<br>Shot: ${{ hit: 'hit', miss: 'miss', unsure: 'not sure' }[shot.verdict]}` : ''}`;
   $('tip').style.cssText = x > CW * 0.7 ? `right:${100 - (x / CW) * 100 + 1.5}%` : `left:${(x / CW) * 100 + 1.5}%`;
 });
 $('results').addEventListener('pointerleave', () => { if ($('plot')) { $('tip').hidden = true; $('cross').setAttribute('hidden', ''); } });

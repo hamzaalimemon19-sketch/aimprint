@@ -5,7 +5,17 @@
 
 const START = 0.34, KEEP = 0.16, GAP = 0.45;
 
-export function solve(frames, { third = false } = {}) {
+/**
+ * Could this be an enemy, going by where it is on screen? In third person the player's own character stands left of
+ * the middle and reaches down past it. In first person the player's gun and hands fill the lower right.
+ */
+export function plausible(b, third) {
+  if (third) return !(b.h > 0.1 && b.x > -0.5 && b.x < 0.06 && b.y + b.h / 2 > 0.12);
+  return !(b.x > 0.1 && b.y - b.h / 2 > 0.015);
+}
+
+/** Every thing the finder followed, enemy or not. */
+export function follow(frames) {
   const n = frames.length;
   const cx = new Float64Array(n), cy = new Float64Array(n), scene = new Int32Array(n);
   for (let i = 1; i < n; i++) {
@@ -52,9 +62,20 @@ export function solve(frames, { third = false } = {}) {
     });
   }
 
+  return { tracks, cx, cy };
+}
+
+export function solve(frames, { third = false } = {}) {
+  const n = frames.length, { tracks, cx, cy } = follow(frames);
   const good = tracks.filter((k) => {
     const best = Math.max(...k.pts.map((p) => p.s));
-    if (k.pts.length < 2 ? best < 0.55 : best < 0.38) return false;
+    const tall = median(k.pts.map((p) => p.h)), age = k.pts.at(-1).t - k.pts[0].t;
+    // Far enemies are faint, so patience counts for them. Anything big should be plain to see, and for more than a blink.
+    if (tall < 0.07 ? best < 0.4 || (best < 0.5 && k.pts.length < 6) : best < 0.5) return false;
+    if (tall > 0.08 && k.pts.reduce((s, p) => s + p.s, 0) / k.pts.length < 0.47) return false;
+    if (best < 0.8 && (k.pts.length < 3 || age < 0.12)) return false;
+    if (tall > 0.25 && (k.pts.length < 4 || age < 0.22)) return false;
+    if (stuck(k, cx, cy)) return false;
     // Real enemies are found again and again. Guns and scenery only fool the detector now and then.
     let looks = 0;
     for (let i = k.pts[0].i; i <= k.pts.at(-1).i; i++) if (frames[i].dets) looks++;
@@ -125,6 +146,15 @@ function fit(pts, t) {
 }
 
 function median(a) { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+
+/** Painted on the screen, like an icon or a part of the gun: it stays put while the view turns, and it isn't what is being aimed at. */
+function stuck(k, cx, cy) {
+  const p = k.pts, mx = median(p.map((q) => q.sx)), my = median(p.map((q) => q.sy)), w = median(p.map((q) => q.w)), h = median(p.map((q) => q.h));
+  if (Math.abs(mx) < w / 2 + 0.05 && Math.abs(my) < h / 2 + 0.05) return false;
+  let turned = 0;
+  for (let i = p[0].i + 1; i <= p.at(-1).i; i++) turned += Math.hypot(cx[i] - cx[i - 1], cy[i] - cy[i - 1]);
+  return turned > 0.1 && median(p.map((q) => Math.hypot(q.sx - mx, q.sy - my))) < 0.012;
+}
 
 /** The player's own character: big, off to one side, and glued to the screen while the view turns. */
 function isSelf(k, cx, cy) {

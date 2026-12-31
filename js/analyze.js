@@ -1,11 +1,12 @@
 // Plays the clip once and measures every frame. Nothing leaves the browser.
 // The page only copies small pictures out of the clip; workers do the thinking. Frames wait in
-// a short queue, so none are skipped on a slow device: the clip simply pauses until it catches up.
+// a short queue: the clip pauses until it catches up. If the player skips frames on a slow device, those are
+// fetched one by one, so the same clip gives the same answer everywhere.
 import { findJumps, abilitiesUsed, piecesBuilt, SLOTS, SLOTS_W, SLOTS_H, MATS, MATS_W, MATS_H } from './moves.js';
 import { toMono, findOnsets, rateOnsets, clarity } from './audio.js';
 import { MOTION_W, MOTION_H, MARK, MARK_SIDE } from './vision.js';
-import { solve } from './track.js';
-import { NUM_W, NUM_H, NUM_PX, NUM_UP } from './numbers.js';
+import { solve, plausible } from './track.js';
+import { NUM_W, NUM_H, NUM_PX, NUM_UP, FINE } from './numbers.js';
 import { HUD_H, HUD_PX, HUD_LOW, AMMO_W, AMMO_H, FEED, FEED_W, FEED_H, BANNER, BANNER_W, BANNER_H, findCounters, chooseCounter, followCount, patch, newKills, newBanners } from './hud.js';
 import { guessGame, knows, knownCounter, readKnown } from './known.js';
 import { gameById } from './games.js';
@@ -13,7 +14,8 @@ import { gameById } from './games.js';
 const ZOOM = 0.5, WIDE = 0.95; // side of the two looks around the crosshair, in screen heights
 const DET = 416;
 const STEP = 1 / 30;
-const AHEAD = 7; // the picture on screen runs this many frames late, so its box is already settled
+const AHEAD = 7; // a picture is shown once this many later frames are measured, so its box is already settled
+const EVERY = 900; // milliseconds between pictures. Showing every frame would take the time the measuring needs
 
 const here = import.meta.url;
 const cores = navigator.hardwareConcurrency || 4;
@@ -125,7 +127,7 @@ export function seek(video, t) {
 /* ---------- the measuring run ---------- */
 /**
  * opt: { start, end, game: the player's pick from games.js, or null to work it out, rect, aim:{x,y}, ammoBox, signal, screen:<canvas> }
- * rect and aim are fractions of the video. onStage(text), onShow({done, box, frame, shotsHeard, onTarget})
+ * rect and aim are fractions of the video. onStage(text), onShow({ done: 0..1, shots, box }), where box is only given when a new picture was drawn (null: nobody in it)
  */
 export async function analyze(video, blob, opt, { onStage, onShow }) {
   const { start: from, end: to, signal } = opt;
@@ -148,6 +150,7 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
     const b = boards[name] ??= (() => { const c = offs ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }); return { c, g: c.getContext('2d', { alpha: false }) }; })();
     b.g.fillStyle = '#000';
     if (x < 0 || y < 0 || x + sw > VW || y + sh > VH) b.g.fillRect(0, 0, w, h);
+    b.g.imageSmoothingQuality = name === 'fine' ? 'high' : 'low';
     b.g.drawImage(video, x, y, sw, sh, 0, 0, w, h);
     if (offs) return b.c.transferToImageBitmap();
     const copy = Object.assign(document.createElement('canvas'), { width: w, height: h });
@@ -183,15 +186,17 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
     for (const p of spot && (guess || spot.seen > 2) ? [spot, ...findCounters(looks, small ? 1 : 2)] : findCounters(looks, small ? 2 : 3)) places.push({ x: R.x + p.x * H, y: R.y + (1 - HUD_LOW + p.y) * H, w: p.w * H, h: p.h * H, size: p.size, known: p.known, items: p.items });
   }
 
-  const showW = Math.min(960, VW), showH = Math.round((showW * VH) / VW);
+  const showW = Math.min(720, VW), showH = Math.round((showW * VH) / VW);
   opt.screen.width = showW; opt.screen.height = showH;
   const screen = opt.screen.getContext('2d', { alpha: false });
 
   const frames = []; // in order; .done once every measurement is in
   let waiting = 0, looks = 0, lastLook = -9, lastSeen = -9, lastMats = -9, lastSlots = -9;
 
+  let still = null, lastStill = -EVERY;
   const grab = (t) => {
-    const f = { t, dets: null, looked: false, done: false, pic: cut('show', showW, showH, 0, 0, VW, VH) };
+    const f = { t, dets: null, looked: false, done: false };
+    if (!still && performance.now() - lastStill > EVERY) { lastStill = performance.now(); still = { i: frames.length, pic: cut('show', showW, showH, 0, 0, VW, VH) }; }
     frames.push(f);
     waiting++;
     const jobs = [read({
@@ -204,6 +209,7 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
     if (game.numbers && (!likely.length || likely.some((s) => t - s > -0.25 && t - s < 1.1))) {
       const w = (NUM_W / NUM_PX) * H, h = (NUM_H / NUM_PX) * H;
       jobs.push(readScreen({ kind: 'numbers', pic: cut('nums', NUM_W, NUM_H, ax - w / 2, ay - h * NUM_UP, w, h) }).then((r) => { f.nums = r ?? []; }));
+      jobs.push(readScreen({ kind: 'fine', pic: cut('fine', Math.round(NUM_W * FINE), Math.round(NUM_H * FINE), ax - w / 2, ay - h * NUM_UP, w, h) }).then((r) => { f.fine = r ?? []; }));
     }
     f.ammoReads = places.map(() => null);
     places.forEach((p, i) => jobs.push(readScreen({ kind: 'ammo', size: p.size, fixed: p.known, pic: cut('count', AMMO_W, AMMO_H, p.x, p.y, p.w, p.h) }).then((r) => { f.ammoReads[i] = r; })));
@@ -214,9 +220,10 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
     const busy = likely.some((s) => t - s > -0.35 && t - s < 0.3);
     if (find && (busy || t - lastSeen < 0.3 || t - lastLook > 0.08)) {
       lastLook = t; f.looked = true;
-      const wide = ++looks % 3 === 0 || t - lastSeen > 0.2;
+      // Results come back up to half a second of clip late, so only a longer silence means nobody is near.
+      const wide = ++looks % 3 === 0 || (t - lastSeen > 0.7 && looks % 3 === 1);
       jobs.push(find({ zoom: square('zoom', DET, ZOOM), zoomCrop: ZOOM, wide: wide ? square('wide', DET, WIDE) : undefined, wideCrop: WIDE, third })
-        .then((r) => { f.dets = r.boxes; if (r.boxes.some((b) => b.s > 0.3)) lastSeen = Math.max(lastSeen, t); }));
+        .then((r) => { f.dets = r.boxes = r.boxes.filter((b) => plausible(b, third)); if (r.boxes.some((b) => b.s > 0.3)) lastSeen = Math.max(lastSeen, t); }));
     }
     Promise.all(jobs).then(() => { f.done = true; waiting--; }, (e) => { console.warn(e); f.done = true; waiting--; });
   };
@@ -228,92 +235,95 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
   onStage('Watching your aim');
 
   await new Promise((resolve, reject) => {
-    let over = false, last = -1, ended = false, idle = 0, before = -1;
-    let shown = -1, solved = 0, boxes = [], settled = 0, clock = null, lastTick = 0, rate = 0.8;
-    let box = null, fade = 0, on = 0, faced = 0, paused = false;
-    const limit = small ? 8 : 16;
+    let over = false, last = -1, ended = false, idle = 0, before = -1, settled = 0, paused = false, filling = false;
+    let rate = small ? 0.7 : 1, clean = 0, useless = 0;
+    const limit = small ? 8 : 16, usual = [];
 
     const finish = (err) => {
       if (over) return;
       over = true;
-      clearInterval(guard);
+      clearInterval(guard); clearInterval(ticker);
       video.pause(); video.playbackRate = 1;
       video.removeEventListener('ended', atEnd);
-      for (const f of frames) { f.pic?.close?.(); f.pic = null; }
+      still?.pic.close?.(); still = null;
       err ? reject(err) : resolve();
     };
     const atEnd = () => { ended = true; };
     video.addEventListener('ended', atEnd);
     signal?.addEventListener('abort', () => finish(new DOMException('Stopped', 'AbortError')), { once: true });
 
+    const play = () => { if (!over && !ended && !filling) video.play().catch(() => {}); };
     const next = () => (video.requestVideoFrameCallback ? video.requestVideoFrameCallback((_, m) => take(m.mediaTime)) : requestAnimationFrame(() => take(video.currentTime)));
+    /** Goes to one moment and says which frame is really there. */
+    const visit = (t) => new Promise((ok) => {
+      let at = null;
+      const call = video.requestVideoFrameCallback((_, m) => { at = m.mediaTime; ok(at); });
+      video.addEventListener('seeked', () => setTimeout(() => { if (at === null) { video.cancelVideoFrameCallback(call); ok(null); } }, 120), { once: true });
+      video.currentTime = t;
+    });
+    /** The player jumped over some frames: stop and fetch them, then carry on a little slower. */
+    const fill = async (t, step) => {
+      filling = true;
+      video.pause();
+      let found = 0;
+      for (let want = last + step; want < t - step * 0.5 && !over; want = last + step) {
+        const at = await visit(want + 0.002);
+        if (at === null || at - last < STEP * 0.75 || at > t - 0.01) break;
+        last = at; found++;
+        grab(at);
+        while (waiting > limit && !over) await new Promise((ok) => setTimeout(ok, 15));
+      }
+      if (found) { rate = Math.max(0.35, rate * 0.8); video.playbackRate = rate; clean = 0; } else useless++; // the clip itself has uneven frames
+      if (!over) { await visit(t + 0.002); last = t; grab(t); }
+      filling = false;
+      next();
+      play();
+    };
     const take = (t) => {
-      if (over || ended) return;
+      if (over || ended || filling) return;
       try {
         if (t >= to) { ended = true; video.pause(); return; }
-        if (t >= from - 0.001 && t - last > STEP * 0.75) { last = t; grab(t); }
+        const gone = t - last;
+        if (t >= from - 0.001 && gone > STEP * 0.75) {
+          const step = usual.length > 7 ? [...usual].sort((a, b) => a - b)[usual.length >> 1] : STEP;
+          if (last >= 0 && video.requestVideoFrameCallback && gone > step * 1.6 && useless < 6) { fill(t, step).catch(finish); return; }
+          if (last >= 0 && gone < 0.09) { usual.push(gone); if (usual.length > 41) usual.shift(); }
+          last = t; grab(t);
+          if (++clean > 120 && rate < 1 && !small) { clean = 0; rate = Math.min(1, rate * 1.12); video.playbackRate = rate; }
+        }
         // Too much waiting: hold the clip here until the workers catch up.
         if (waiting > limit) { paused = true; video.pause(); }
         next();
       } catch (e) { finish(e); }
     };
 
-    const paint = (now) => {
+    const ticker = setInterval(() => {
       if (over) return;
-      const dt = Math.min(0.1, (now - lastTick) / 1000 || 0);
-      lastTick = now;
       while (settled < frames.length && frames[settled].done) settled++;
-      if (paused && waiting < limit * 0.4 && !ended) { paused = false; video.play().catch(() => {}); }
-
-      // Settle the boxes for the newest stretch of clip.
-      if (settled - solved >= 4 || (ended && settled > solved)) {
-        const a = Math.max(0, settled - 60), part = solve(frames.slice(a, settled), { third });
-        const keep = Math.max(a, shown);
-        part.forEach((b, i) => { if (a + i >= keep) boxes[a + i] = b; });
-        solved = settled;
+      if (paused && waiting < limit * 0.4) { paused = false; play(); }
+      let box;
+      if (still && (settled > still.i + AHEAD || (ended && !waiting))) {
+        const a = Math.max(0, still.i - 45);
+        box = solve(frames.slice(a, Math.min(settled, still.i + 20)), { third })[still.i - a] ?? null;
+        screen.drawImage(still.pic, 0, 0);
+        still.pic.close?.(); still = null;
       }
-
-      // Play the picture back evenly, a few frames behind the measuring.
-      const ready = ended && !waiting ? frames.length - 1 : settled - AHEAD;
-      if (ready >= 0) {
-        clock ??= frames[0].t;
-        const spare = frames[ready].t - clock;
-        rate += (Math.max(0.05, Math.min(3, spare * 2.4)) - rate) * 0.06;
-        clock = Math.min(frames[ready].t, clock + dt * rate);
-        let i = Math.max(0, shown);
-        while (i < ready && frames[i + 1].t <= clock) { frames[i].pic?.close?.(); frames[i].pic = null; i++; }
-        const f = frames[i];
-        if (i !== shown || !f.drawn) {
-          if (i !== shown && boxes[i]) { faced++; if (Math.abs(boxes[i].x) <= boxes[i].w / 2 && Math.abs(boxes[i].y) <= boxes[i].h / 2) on++; }
-          shown = i; f.drawn = true;
-        }
-        if (f.pic) screen.drawImage(f.pic, 0, 0);
-        // Glide between frames, and fade in and out rather than blink.
-        const b = boxes[i];
-        fade = Math.max(0, Math.min(1, fade + (b ? dt * 9 : -dt * 6)));
-        if (b) {
-          const e = !box || box.id !== b.id ? 1 : 1 - Math.exp(-dt * 20), slide = (p, q) => ({ x: mix(p?.x, q.x, e), y: mix(p?.y, q.y, e), w: mix(p?.w, q.w, e), h: mix(p?.h, q.h, e) });
-          box = { id: b.id, ...slide(box, b), head: b.head ? slide(box?.head, b.head) : null };
-        } else if (!fade) box = null;
-        onShow({ done: (f.t - from) / (to - from), t: f.t, box, fade, shots: likely.filter((s) => s <= f.t).length, pulse: likely.reduce((m, s) => (f.t >= s && f.t - s < 0.12 ? Math.max(m, 1 - (f.t - s) / 0.12) : m), 0), onTarget: faced > 5 ? on / faced : null });
-        if (ended && !waiting && shown === frames.length - 1) return finish();
-        if (ended && !waiting) rate = Math.max(rate, 2.5);
-      } else if (ended && !waiting) return finish();
-      requestAnimationFrame(paint);
-    };
+      const t = frames[Math.max(0, settled - 1)]?.t ?? from;
+      onShow({ done: ended && !waiting ? 1 : (t - from) / (to - from), box, shots: likely.filter((s) => s <= t).length });
+      if (ended && !waiting && !filling) finish();
+    }, 60);
 
     // Browsers stop hidden tabs. Carry on when the player comes back, and never hang.
     const guard = setInterval(() => {
-      if (document.hidden) return;
-      if (!paused && !ended && video.paused) video.play().catch(() => {});
+      if (document.hidden || filling) return;
+      if (!paused && !ended && video.paused) play();
       idle = last === before && !ended && !paused ? idle + 1 : 0;
       before = last;
       if (idle > 24) { if (frames.length > 10) ended = true; else finish(new Error('The clip would not play')); }
     }, 500);
 
-    video.playbackRate = small ? 0.7 : 1;
+    video.playbackRate = rate;
     next();
-    requestAnimationFrame(paint);
     video.play().catch(finish);
   });
 
@@ -324,7 +334,7 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
   const kills = game.id === 'fortnite' ? newBanners(frames.filter((f) => f.banner !== undefined).map((f) => ({ t: f.t, on: f.banner }))) : newKills(frames.filter((f) => f.feed).map((f) => ({ t: f.t, rows: f.feed })));
   const jumps = findJumps(frames), abilities = game.id === 'valorant' ? abilitiesUsed(frames.filter((f) => f.slots).map((f) => ({ t: f.t, bars: f.slots }))) : null;
   const builds = game.id === 'fortnite' ? piecesBuilt(frames.filter((f) => f.mats).map((f) => ({ t: f.t, rows: f.mats }))) : null;
-  frames.forEach((f, i) => { f.target = boxes[i]; if (count) { f.left = count.counts[i]; f.read = !!f.ammoReads[count.which]; } if (!opt.keep) { delete f.dets; delete f.ammoReads; delete f.feed; delete f.banner; delete f.mats; delete f.slots; } delete f.pic; delete f.done; delete f.drawn; });
+  frames.forEach((f, i) => { f.target = boxes[i]; if (count) { f.left = count.counts[i]; f.read = !!f.ammoReads[count.which]; } if (!opt.keep) { delete f.ammoReads; delete f.feed; delete f.banner; delete f.mats; delete f.slots; } delete f.done; });
   return { ...(opt.keep && { reads, places, looked: seenLooks }), frames, onsets: sound.onsets, sound: sound.state, clarity: sound.clarity, usedAmmo: !!opt.ammoBox, count: count && { shots: count.shots, sure: count.sure, matched: count.matched, known: !!count.known }, kills, jumps, abilities, builds, game: guess?.id ?? null, third, detector: !!find, start: from, end: to };
 }
 
@@ -336,5 +346,3 @@ function lookTimes(likely, from, to) {
   for (let i = 0; i < likely.length; i += step) want.push(likely[i] + 0.12);
   return want.filter((t) => t >= from && t < to - 0.05).sort((a, b) => a - b).filter((t, i, a) => !i || t - a[i - 1] > 0.08).slice(0, most + 2);
 }
-
-const mix = (a, b, e) => (a === undefined ? b : a + (b - a) * e);

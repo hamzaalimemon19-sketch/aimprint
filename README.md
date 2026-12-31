@@ -38,6 +38,6 @@ npm test
 
 The enemy finder is a [YOLOX-nano](https://github.com/Megvii-BaseDetection/YOLOX) network (Apache 2.0) trained further for this project on drawn scenes with realistic and blocky characters, plus photos from [COCO](https://cocodataset.org) (see `tools/train-enemy.md`). It is stored as text in `models/` so that any web host will serve it, and runs with [ONNX Runtime Web](https://www.npmjs.com/package/onnxruntime-web) 1.17.3 (MIT). The demo clip is a match recorded for this project in [Xonotic](https://xonotic.org) (GPL v3 or later), as described in `tools/demo-clip.md`.
 
-The game names and logos in `logos/` belong to their owners and are only used to show which games the site works with. Most files come from [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) and other public icon collections, cropped and made smaller.
+The game names and logos in `logos/` belong to their owners and are only used to show which games the site works with. Most files come from [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) and other public icon collections. Battlefield, Halo and Free Fire come from Wikimedia Commons and Wikipedia. All were cropped and made smaller.
 
 Aimprint is not connected to any of the games or companies it names.

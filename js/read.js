@@ -1,5 +1,5 @@
 // Turns small pictures of the screen into numbers and kill-feed rows. Shared by the worker and the page.
-import { readNumbers, NUM_W, NUM_H } from './numbers.js';
+import { readNumbers, NUM_W, NUM_H, FINE } from './numbers.js';
 import { hudNumbers, readCounter, ownRows, bannerName, HUD_H, HUD_PX, AMMO_W, AMMO_H, FEED_W, FEED_H, BANNER_W, BANNER_H } from './hud.js';
 import { twinBars } from './known.js';
 import { abilityBars, threeInARow, SLOTS_W, SLOTS_H, MATS_W, MATS_H } from './moves.js';
@@ -15,6 +15,7 @@ export function makeReader() {
   };
   return ({ kind, pic, size, fixed, colour, w }) => {
     if (kind === 'numbers') return readNumbers(data(pic, NUM_W, NUM_H));
+    if (kind === 'fine') { const W = Math.round(NUM_W * FINE), H = Math.round(NUM_H * FINE); return readNumbers(data(pic, W, H), W, H, 16); }
     if (kind === 'strip') {
       const px = data(pic, w, HUD_H);
       return { bars: twinBars(px, w, HUD_H), nums: hudNumbers(px, w, HUD_H).map((n) => ({ x: n.x / HUD_PX, y: n.y / HUD_PX, w: n.w / HUD_PX, h: n.h / HUD_PX, v: n.v, s: n.s })) };

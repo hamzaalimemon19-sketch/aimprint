@@ -5,10 +5,11 @@ import { DIGITS } from './digits.js';
 
 export const NUM_W = 540, NUM_H = 468, NUM_PX = 900; // picture size, and its pixels per screen height
 export const NUM_UP = 0.62; // share of the picture that lies above the crosshair
+export const FINE = 1.4; // a second, enlarged look for small faint numbers in blurry or low resolution clips
 const GW = 12, GH = 16;
 
 /** Bright, compact strokes: [{ x, y, w, h, g: 12x16 coverage, rgb }] */
-export function strokes(rgba, W, H) {
+export function strokes(rgba, W, H, over = 20) {
   const n = W * H, v = new Uint8Array(n), sum = new Uint32Array((W + 1) * (H + 1));
   for (let y = 0, i = 0; y < H; y++) {
     let row = 0;
@@ -25,7 +26,7 @@ export function strokes(rgba, W, H) {
     if (v[i] < 105) continue;
     const x0 = Math.max(0, x - R), x1 = Math.min(W, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(H, y + R + 1);
     const m = (sum[y1 * (W + 1) + x1] - sum[y0 * (W + 1) + x1] - sum[y1 * (W + 1) + x0] + sum[y0 * (W + 1) + x0]) / ((x1 - x0) * (y1 - y0));
-    if (v[i] > m + 20) on[i] = 1;
+    if (v[i] > m + over) on[i] = 1;
   }
   const out = [], stack = new Int32Array(n);
   for (let s = 0; s < n; s++) {
@@ -84,8 +85,9 @@ export function digit(g) {
 }
 
 /** Whole numbers in the picture, placed in screen heights from the crosshair: [{ x, y, h, v, s }] */
-export function readNumbers(rgba, W = NUM_W, H = NUM_H) {
-  const parts = strokes(rgba, W, H).map((p) => { const [d, s] = digit(p.g); return { ...p, d, s }; }).sort((a, b) => a.x - b.x);
+export function readNumbers(rgba, W = NUM_W, H = NUM_H, over = 20) {
+  const PX = (NUM_PX * W) / NUM_W;
+  const parts = strokes(rgba, W, H, over).map((p) => { const [d, s] = digit(p.g); return { ...p, d, s }; }).sort((a, b) => a.x - b.x);
   const out = [], used = new Set();
   for (const p of parts) {
     if (used.has(p) || p.d > 9 || p.s < 0.6) continue;
@@ -105,7 +107,7 @@ export function readNumbers(rgba, W = NUM_W, H = NUM_H) {
     const sure = row.reduce((s, q) => s * q.s, 1) ** (1 / row.length);
     if (sure < (row.length === 1 ? 0.97 : 0.8)) continue;
     const last = row.at(-1), h = Math.max(...row.map((q) => q.h));
-    out.push({ x: ((p.x + last.x + last.w) / 2 - W / 2) / NUM_PX, y: (p.y + h / 2 - H * NUM_UP) / NUM_PX, h: h / NUM_PX, v: +row.map((q) => q.d).join(''), s: sure });
+    out.push({ x: ((p.x + last.x + last.w) / 2 - W / 2) / PX, y: (p.y + h / 2 - H * NUM_UP) / PX, h: h / PX, v: +row.map((q) => q.d).join(''), s: sure });
   }
   return out;
 }

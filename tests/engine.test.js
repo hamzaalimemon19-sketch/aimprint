@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { findOnsets, rateOnsets, pickShots } from '../js/audio.js';
 import { aimMotion, hitmarker, digitMask, maskChange, MARK, MOTION_W, MOTION_H } from '../js/vision.js';
-import { solve } from '../js/track.js';
-import { report } from '../js/score.js';
+import { solve, plausible } from '../js/track.js';
+import { report, damageNumbers } from '../js/score.js';
 import { followCount, chooseCounter, newKills, newBanners, patch as patchFor } from '../js/hud.js';
 import { guessGame, knownCounter, readKnown } from '../js/known.js';
 import { findJumps, abilitiesUsed, piecesBuilt, threeInARow } from '../js/moves.js';
@@ -288,4 +288,39 @@ test('aim: body shots score as much as headshots', () => {
   assert.equal(s(body, 'body'), 100);
   assert.equal(head.find((q) => q.id === 'head').big, '100%');
   assert.equal(body.find((q) => q.id === 'head').score, null);
+});
+
+test('score: in a game with hitmarkers, a crosshair on the enemy is not a hit without a sign of one', () => {
+  const r = report({ ...quick(200, (t) => ({ target: { x: t < 1.6 ? 0 : 0.2, y: 0, w: 0.05, h: 0.12 } })), onsets: every(12) }, { game: { marker: true } });
+  assert.equal(r.hits, 0);
+});
+
+test('score: one clear hitmarker is one hit, even if the shot itself was not heard', () => {
+  const flash = (t) => (t > 1.7 && t < 1.85 ? 45 : 0);
+  const at = (extra) => report({ ...quick(200, (t) => ({ x: flash(t), target: { x: 0.2, y: 0, w: 0.05, h: 0.12 } })), onsets: extra }, { game: { marker: true } });
+  assert.equal(at(every(12)).hits, 1);
+  const far = at(every(12).filter((o) => Math.abs(o.t - 1.7) > 0.4));
+  assert.equal(far.hits, 1);
+});
+
+test('damage numbers: a small number misread by one digit is still one number, lone digits are not', () => {
+  const at = (list) => Array.from({ length: 20 }, (_, i) => ({ t: 1 + i / 30, fine: list[i - 8] ? [{ x: 0.1, y: -0.05 - i * 0.001, h: 0.015, v: list[i - 8], s: 0.95 }] : [] }));
+  assert.deepEqual(damageNumbers(at([22, 12, 2])).length, 1);
+  assert.deepEqual(damageNumbers(at([4, 4, 4, 4, 4])).length, 0);
+});
+
+test('ammo: a reload shown half way is not two shots, and a half-read number does not move a shot', () => {
+  const reads = (list) => list.flatMap(([v, n]) => Array(n).fill(v)).map((v, i) => ({ t: i / 30, v, s: 0.95 }));
+  assert.equal(followCount(reads([[18, 20], [8, 20], [16, 30]])).shots.length, 0);
+  const r = followCount(reads([[16, 12], [15, 9], [1, 12], [13, 10], [12, 12]])).shots.map((s) => Math.round(s.t * 30));
+  assert.deepEqual(r, [12, 21, 33, 43]);
+});
+
+test('track: icons, the gun and the player’s own character are not enemies', () => {
+  assert.equal(plausible({ x: 0.2, y: 0.12, w: 0.06, h: 0.18 }, false), false); // hands, lower right
+  assert.equal(plausible({ x: -0.15, y: 0.2, w: 0.2, h: 0.5 }, true), false); // own back in third person
+  assert.equal(plausible({ x: 0.02, y: 0.02, w: 0.05, h: 0.15 }, false), true);
+  // Stays put on screen while the view turns: painted on, not standing in the world.
+  const frames = Array.from({ length: 40 }, (_, i) => ({ t: i / 30, dx: 0.01, dy: 0, ok: true, dets: [{ x: 0.3, y: -0.2, w: 0.04, h: 0.08, s: 0.8 }] }));
+  assert.equal(solve(frames, {}).filter(Boolean).length, 0);
 });
