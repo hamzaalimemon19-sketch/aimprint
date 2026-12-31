@@ -196,18 +196,17 @@ function today(a) {
 /** The setting that changes when they'd rather leave the Roblox sensitivity alone: the game's own one. */
 const inside = (g, a, now) => ({ ...g, yaw: TURN / (a.dpi * now * a.own), dp: g.own.unit ? g.own.dp : fine(a.own), unit: g.own.unit, set: [g.own.name], inside: true });
 
-/** The aiming settings: [{ name, old, value }], value null where only the player can see what it is now. */
+/** The aiming settings: [{ name, old, value, moved }], value null where only the player can see what it is now. */
 function aiming(g, a, now, cm) {
   return (g.aim ?? []).map((q) => {
     const old = a.aim?.[q.id] > 0 ? a.aim[q.id] : null, from = old ?? q.normal, text = (v) => `${v.toFixed(old ? Math.max(digits(old), q.dp && !q.unit ? fine(old) : q.dp) : q.dp)}${q.unit ?? ''}`;
-    // They gave their numbers but not this one, and nothing is wrong with it: leave it alone.
-    if (!from || (!old && a.current === 'exact' && a.when !== 'ads')) return { name: q.name, old: null, value: null };
+    if (!from) return { name: q.name, old: null, value: null };
     let k = 1;
     if (a.when === 'ads') k = ['flicks', 'tracking'].includes(a.problem) ? (q.normal ? (q.normal / from) ** 0.4 : 1) : 1 / (PULL.problem[a.problem]?.[0] ?? 1);
     // One of its own has to follow the main setting. One that is a share does so by itself, unless aiming was fine as it was.
     if (q.alone && a.when !== 'hip' && now) k *= now / cm;
     if (!q.alone && a.when === 'hip' && now && q.normal) k = Math.max(1, Math.min(q.normal / from, cm / now));
-    return { name: q.name, old: old && `${old}${q.unit ?? ''}`, value: text(g.curve ? Math.max(1, from + 50 * Math.log10(k)) : from * k) };
+    return { name: q.name, moved: k !== 1, old: old && `${old}${q.unit ?? ''}`, value: text(g.curve ? Math.max(1, from + 50 * Math.log10(k)) : from * k) };
   });
 }
 
@@ -254,14 +253,15 @@ export function match(a) {
   const v = both ? toSens(alt, a.dpi, cm) : 0, fits = both && Math.abs(+v.toFixed(alt.dp) / v - 1) < 0.06 && !(g.own.max && v > Math.max(g.own.max, a.own));
   return { cm, now, exact, guess: !!guess, reasons, g: fits && a.others === 'yes' ? alt : g, both: fits, stuck: both && !fits && a.others === 'yes', aims: g.pad ? [] : aiming(g, a, now, cm) };
 }
-/** Everything to type in with a mouse: [{ name, old, value }]. old is null when they didn't say, value null to leave it as it is. */
+/** Everything to type in with a mouse: [{ name, old, value, extra }]. old is null when they didn't say, value null to leave it as it is.
+ * extra marks what comes on top of the DPI and the main sensitivity: the settings inside a Roblox game, and the ones for aiming. */
 export function mouseSettings(m, a, dpi) {
   const { g, cm } = m, had = a.current === 'exact', put = written(g, dpi, cm), base = sensGame(pickOf(a)), say = (v, q) => `${v}${q?.unit ?? ''}`;
   const rows = [{ name: 'Mouse DPI', old: had ? `${a.dpi}` : null, value: `${dpi}` }];
   for (const name of g.inside ? base.set : g.set) rows.push({ name, old: had ? say(a.sens, base) : null, value: g.inside ? `${a.sens}` : put });
-  if (base.own && a.own > 0 && had) rows.push({ name: base.own.name, old: say(a.own, base.own), value: g.inside ? put : say(a.own, base.own) });
-  else if (base.own && !had) { if (base.own.one) rows.push({ name: base.own.name, old: null, value: say(base.own.one, base.own) }); else if (!base.own.maybe) rows.push({ name: base.own.name, old: null, value: null }); }
-  return [...rows, ...m.aims.filter((q) => q.value || !base.own?.maybe)];
+  if (base.own && a.own > 0 && had) rows.push({ extra: true, name: base.own.name, old: say(a.own, base.own), value: g.inside ? put : say(a.own, base.own) });
+  else if (base.own && !had) { if (base.own.one) rows.push({ extra: true, name: base.own.name, old: null, value: say(base.own.one, base.own) }); else if (!base.own.maybe) rows.push({ extra: true, name: base.own.name, old: null, value: null }); }
+  return [...rows, ...m.aims.filter((q) => q.value || !base.own?.maybe).map((q) => ({ ...q, extra: true }))];
 }
 
 const TYPES = {

@@ -432,6 +432,16 @@ test('Roblox games: the game’s own sensitivity counts too', () => {
   assert.ok(Math.abs(speed(one) / speed(two) - 1) < 0.03);
 });
 
+test('Roblox games: Rivals always gets numbers for its own settings', () => {
+  for (const current of ['exact', 'low', 'medium', 'unknown']) for (const when of ['hip', 'ads', 'both']) for (const others of ['yes', 'no']) {
+    const a = blox({ current, when, others });
+    if (current !== 'exact') for (const k of ['dpi', 'sens', 'own', 'aim']) delete a[k];
+    const mine = mouseSettings(match(a), a, 800).filter((q) => q.extra);
+    assert.deepEqual(mine.map((q) => q.name), ['Rivals sensitivity', 'While aiming', 'While scoped']);
+    assert.ok(mine.every((q) => /^\d+%$/.test(q.value)), JSON.stringify(mine));
+  }
+});
+
 test('Roblox games: a turn made with the mouse beats a scale nobody knows', () => {
   for (const g of bloxOn('mouse')) for (const own of g.own ? [0.3, 10, 50] : [undefined]) for (const others of ['yes', 'no']) {
     const a = blox({ sub: g.id, sens: 0.2, own, turn: 'cm', cm: 20, problem: 'shaky', others }), m = match(a), t = table(a), now = (name) => parseFloat(t[name].value) / parseFloat(t[name].old);
