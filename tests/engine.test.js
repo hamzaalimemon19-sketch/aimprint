@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { findOnsets, rateOnsets, pickShots } from '../js/audio.js';
 import { aimMotion, hitmarker, digitMask, maskChange, MARK, MOTION_W, MOTION_H } from '../js/vision.js';
 import { solve, plausible } from '../js/track.js';
-import { report, damageNumbers } from '../js/score.js';
+import { report, scores, damageNumbers } from '../js/score.js';
+import { RANKS, rankOf, toNext, badge, versus } from '../js/ranks.js';
 import { followCount, chooseCounter, newKills, newBanners, patch as patchFor } from '../js/hud.js';
 import { guessGame, knownCounter, readKnown } from '../js/known.js';
 import { findJumps, abilitiesUsed, piecesBuilt, threeInARow } from '../js/moves.js';
@@ -203,7 +204,7 @@ test('score: beside the head is a miss, on the head is a hit and a headshot', ()
   const at = (x) => ({ x, y: 0.09, w: 0.1, h: 0.22, s: 0.8, head: { x, y: 0, w: 0.03, h: 0.036 } });
   const run = (x) => report({ frames: Array.from({ length: 90 }, (_, i) => ({ t: i / 30, dx: 0, dy: 0, ok: true, x: 0, flash: 0, target: at(x) })), onsets: [], sound: 'ok', clarity: 1, detector: true, count: { shots: [1, 1.4, 1.8].map((t) => ({ t })), sure: 1, matched: 1 }, kills: [], start: 0, end: 3 }, { game: { marker: false } });
   assert.equal(run(0).accuracy, 100);
-  assert.equal(run(0).metrics.find((m) => m.id === 'head').big, '100%');
+  assert.equal(run(0).metrics.find((m) => m.id === 'head').big, '3');
   assert.equal(run(0.04).accuracy, 0);
 });
 test('score: nobody in sight is a miss only once the finder has seen enemies in this clip', () => {
@@ -286,7 +287,7 @@ test('aim: body shots score as much as headshots', () => {
   const head = run(0.1), body = run(0), s = (m, id) => m.find((q) => q.id === id).score;
   for (const id of ['body', 'steady']) assert.equal(s(body, id), s(head, id));
   assert.equal(s(body, 'body'), 100);
-  assert.equal(head.find((q) => q.id === 'head').big, '100%');
+  assert.equal(head.find((q) => q.id === 'head').big, '7');
   assert.equal(body.find((q) => q.id === 'head').score, null);
 });
 
@@ -323,4 +324,29 @@ test('track: icons, the gun and the player’s own character are not enemies', (
   // Stays put on screen while the view turns: painted on, not standing in the world.
   const frames = Array.from({ length: 40 }, (_, i) => ({ t: i / 30, dx: 0.01, dy: 0, ok: true, dets: [{ x: 0.3, y: -0.2, w: 0.04, h: 0.08, s: 0.8 }] }));
   assert.equal(solve(frames, {}).filter(Boolean).length, 0);
+});
+
+test('ranks: every score has one, and each starts where it says', () => {
+  assert.deepEqual(RANKS.map((r) => r.name), ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Elite', 'Champion', 'Unreal']);
+  for (const r of RANKS) { assert.equal(rankOf(r.from), r); if (r.from) assert.notEqual(rankOf(r.from - 1), r); assert.match(badge(r), /^<svg/); }
+  assert.equal(rankOf(100).name, 'Unreal');
+  assert.equal(rankOf(null), null);
+  assert.equal(toNext(68), '2 points to Diamond');
+  assert.equal(toNext(100), null);
+});
+
+test('compare: the better clip wins, close calls are a tie, and missing parts are left out', () => {
+  const v = versus({ total: 60, aim: 70, move: null, track: 40 }, { total: 30, aim: 71, move: 100, track: 20 });
+  assert.equal(v.best, 'a');
+  assert.deepEqual(v.rows.map((r) => r.best), ['a', 'tie', null, 'a']);
+  assert.deepEqual([v.a, v.b], [57, 40]);
+  assert.equal(versus({ total: 50, aim: 50, move: 50, track: 50 }, { total: 51, aim: 51, move: 50, track: 50 }).best, 'tie');
+  assert.equal(versus({ total: null, aim: null, move: 90, track: null }, { total: 50, aim: 50, move: 10, track: 50 }).best, null);
+});
+
+test('scores: the demo clip gives four numbers from 0 to 100', () => {
+  const raw = JSON.parse(readFileSync(new URL('./demo-raw.json', import.meta.url)));
+  const s = scores(report(raw, { game: { marker: true, numbers: true, view: 'first' } }));
+  assert.deepEqual(Object.keys(s), ['total', 'aim', 'move', 'track']);
+  for (const v of Object.values(s)) assert.ok(v === null || (Number.isInteger(v) && v >= 0 && v <= 100));
 });

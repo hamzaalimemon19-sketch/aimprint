@@ -1,4 +1,4 @@
-// Turns raw measurements into shots, percentages and advice. Pure functions.
+// Turns raw measurements into shots, scores and advice. Pure functions.
 import { pickShots } from './audio.js';
 import { MARK, MARK_SIDE } from './vision.js';
 import { movement, movingAt } from './moves.js';
@@ -298,6 +298,18 @@ export function report(input, { game, threshold = 0.55, edits = {}, added = [] }
   return { path: aimPath(frames), kills: shots.filter((s) => s.kill).length, shots, hits, judged, unsure, accuracy, from, method, metrics, bursts, doubts, trust, misses, tips: tips(metrics, misses, accuracy, bursts) };
 }
 
+/** What goes into the aim and movement scores. */
+export const PARTS = { aim: ['body', 'placement', 'steady', 'flicks', 'steadiness', 'spray'], move: ['abilities', 'builds', 'still', 'moving', 'jumps'] };
+/** The four scores out of 100: { total, aim, move, track }. A part the clip could not show is null, and left out of any average. */
+export function scores(rep) {
+  const m = (k) => rep.metrics.find((q) => q.id === k);
+  const mean = (id) => { const got = PARTS[id].map((k) => m(k)?.score ?? null).filter((v) => v !== null); return got.length ? got.reduce((a, b) => a + b, 0) / got.length : null; };
+  const aim = mean('aim'), move = mean('move'), total = rep.accuracy;
+  // Good aim is above all hitting: total accuracy makes up half of it.
+  const both = total === null ? aim : aim === null ? total : (total + aim) / 2;
+  return { total, aim: both === null ? null : Math.round(both), move: move === null ? null : Math.round(move), track: m('tracking')?.share ?? null };
+}
+
 const blank = (id, name, need) => ({ id, name, score: null, value: null, need });
 
 /** Distance from the crosshair to the nearest enemy through the clip, about ten points a second. */
@@ -318,7 +330,7 @@ function onBody(shots) {
   const seen = shots.filter((s) => s.target && s.verdict !== 'unsure');
   if (seen.length < 3) return blank('body', name, need);
   const good = seen.filter((s) => s.on || s.verdict === 'hit'), v = pct(good.length, seen.length), off = seen.filter((s) => !good.includes(s));
-  return { id: 'body', name, big: `${v}%`, score: v, value: `${good.length} of ${seen.length} shots were on the head or body`, at: off.length ? off.reduce((a, b) => (gap(b.target) > gap(a.target) ? b : a)).t : undefined };
+  return { id: 'body', name, big: `${v}`, unit: '/100', score: v, value: `${good.length} of ${seen.length} shots were on the head or body`, at: off.length ? off.reduce((a, b) => (gap(b.target) > gap(a.target) ? b : a)).t : undefined };
 }
 
 /** Shown for interest. It has no score, so aiming at the body never costs anything. */
@@ -327,7 +339,7 @@ function headshots(shots) {
   const seen = shots.filter((s) => s.head !== null && s.verdict !== 'unsure');
   if (seen.length < 3) return blank('head', name, need);
   const n = seen.filter((s) => s.head).length;
-  return { id: 'head', name, big: `${pct(n, seen.length)}%`, score: null, value: `${n} of ${seen.length} shots. A bonus, not part of your aim score` };
+  return { id: 'head', name, big: `${n}`, unit: ` of ${seen.length}`, score: null, value: 'A bonus, not part of your aim score' };
 }
 
 /** Are the shots alike? Spread of the aim error from shot to shot, measured in enemy heights so range does not matter. */
@@ -338,7 +350,7 @@ function consistency(shots, bursts) {
   const v = list.map((l) => l.e).sort((a, b) => a - b), q = (p) => v[Math.min(v.length - 1, Math.floor(p * v.length))];
   const spread = q(0.8) - q(0.2), mid = q(0.5);
   const score = Math.round(clamp(100 - spread * 100));
-  return { id: 'steady', name, big: `${score}`, unit: '/100', score, value: spread < 0.01 ? 'Your shots land alike' : `Aim varies by ${Math.round(spread * 100)}% of an enemy’s height`, at: list.reduce((a, b) => (Math.abs(b.e - mid) > Math.abs(a.e - mid) ? b : a)).t };
+  return { id: 'steady', name, big: `${score}`, unit: '/100', score, value: spread < 0.01 ? 'Your shots land alike' : spread < 0.3 ? 'Small differences from shot to shot' : 'Big differences from shot to shot', at: list.reduce((a, b) => (Math.abs(b.e - mid) > Math.abs(a.e - mid) ? b : a)).t };
 }
 
 function tracking(frames, shots) {
@@ -352,7 +364,7 @@ function tracking(frames, shots) {
   }
   if (n < 8) return blank('tracking', name, need);
   const v = pct(on, n);
-  return { id: 'tracking', name, big: `${v}%`, score: clamp(Math.round(v * 1.25)), value: 'of the fight with your crosshair on them', at: times[times.length >> 1] };
+  return { id: 'tracking', name, big: `${v}`, unit: '/100', share: v, score: clamp(Math.round(v * 1.25)), value: 'for keeping your crosshair on them in fights', at: times[times.length >> 1] };
 }
 
 /** How far above (+) or below (-) them the crosshair is. Zero anywhere between head and feet. */
@@ -370,7 +382,7 @@ function placement(frames) {
   const m = med(offs.map((o) => o.v)), dir = med(offs.map((o) => o.raw));
   const worst = offs.reduce((a, b) => (b.v > a.v ? b : a));
   const p = Math.round(m * 100);
-  return { id: 'placement', name, score: Math.round(clamp(105 - m * 700)), value: p < 1 ? 'Level with enemies as they appear' : `${p}% of the screen ${dir > 0 ? 'above' : 'below'} enemies as they appear`, dir: dir > 0 ? 'high' : 'low', at: worst.t };
+  return { id: 'placement', name, score: Math.round(clamp(105 - m * 700)), value: p < 1 ? 'Level with enemies as they appear' : `${p < 4 ? 'A little' : 'Well'} ${dir > 0 ? 'above' : 'below'} enemies as they appear`, dir: dir > 0 ? 'high' : 'low', at: worst.t };
 }
 
 function flicks(frames) {
@@ -393,7 +405,7 @@ function flicks(frames) {
   if (list.length < 3) return blank('flicks', name, need);
   const m = list.reduce((s, l) => s + Math.min(1, l.over), 0) / list.length;
   const worst = list.reduce((a, b) => (b.over > a.over ? b : a));
-  return { id: 'flicks', name, score: Math.round(clamp(100 - m * 220)), value: `${Math.round(m * 100)}% pulled back after ${list.length} snaps`, at: worst.t };
+  return { id: 'flicks', name, score: Math.round(clamp(100 - m * 220)), value: `${m < 0.12 ? 'Hardly any' : m < 0.3 ? 'Some' : 'A lot of'} pulling back after ${list.length} snaps`, at: worst.t };
 }
 
 function steadiness(frames, shots) {
@@ -410,7 +422,7 @@ function steadiness(frames, shots) {
   }
   if (n < 12) return blank('steadiness', name, need);
   const v = shake / n;
-  return { id: 'steadiness', name, score: Math.round(clamp(108 - v * 4200)), value: `${(v * 100).toFixed(1)}% of the screen of shake`, at };
+  return { id: 'steadiness', name, score: Math.round(clamp(108 - v * 4200)), value: v < 0.007 ? 'Very little shake while shooting' : v < 0.014 ? 'Some shake while shooting' : 'A lot of shake while shooting', at };
 }
 
 function spray(bursts) {
@@ -421,7 +433,7 @@ function spray(bursts) {
   const h = (a) => (100 * a.filter((s) => s.verdict === 'hit').length) / a.length;
   const e = h(early), l = h(late);
   if (e === 0 && l === 0) return { id: 'spray', name, score: 0, value: 'No hits in long sprays', at: long[0][0].t };
-  return { id: 'spray', name, score: Math.round(clamp(l * 0.6 + 40 * Math.min(1.2, l / Math.max(e, 1)))), value: `${Math.round(e)}% hits at first, then ${Math.round(l)}%`, drop: e - l, at: long.reduce((a, b) => (b.length > a.length ? b : a))[3].t };
+  return { id: 'spray', name, score: Math.round(clamp(l * 0.6 + 40 * Math.min(1.2, l / Math.max(e, 1)))), value: `At first ${Math.round(e / 10)} in 10 shots hit, later ${Math.round(l / 10)} in 10`, drop: e - l, at: long.reduce((a, b) => (b.length > a.length ? b : a))[3].t };
 }
 
 function reaction(frames, shots) {
@@ -460,7 +472,7 @@ function missPattern(shots) {
 const ADVICE = {
   tracking: ['Tracking', 'Your crosshair keeps slipping off enemies while you fight.', 'Move your crosshair at the enemy’s speed instead of chasing in small jumps. Match their movement with your own strafing, then make small corrections.', 'Ten minutes a day: follow a strafing bot without shooting, and only fire once you have stayed on it for a full second.'],
   placement: ['Crosshair placement', 'You have to drag your aim a long way when an enemy appears.', 'Keep the crosshair at body or head height and on the edge of the next corner, so the enemy walks into it.', 'Play one match where your only goal is to never let the crosshair drop to the floor.'],
-  flicks: ['Flicks', 'You swing past the enemy and have to pull back.', 'Snap most of the way, then finish with a small slow move. If you overshoot nearly every time, lower your sensitivity by about 10%.', 'Do 100 slow flicks between two static targets. Speed up only while you keep landing them.'],
+  flicks: ['Flicks', 'You swing past the enemy and have to pull back.', 'Snap most of the way, then finish with a small slow move. If you overshoot nearly every time, lower your sensitivity a little.', 'Do 100 slow flicks between two static targets. Speed up only while you keep landing them.'],
   steadiness: ['Steadiness', 'Your aim shakes while you are shooting.', 'Loosen your grip and move from the arm for big turns, wrist for small ones. Stop moving before you fire in tactical games.', 'Hold your crosshair on a single point for 30 seconds while strafing left and right. Repeat five times.'],
   spray: ['Spray control', 'Your first shots land, then the spray drifts off.', 'Pull down smoothly from the third bullet on, or stop and reset after four or five shots at longer range.', 'Spray a full magazine at a wall, then do it again trying to keep every hole inside one spot. Ten magazines before you play.'],
   body: ['Getting on them', 'Too many of your shots are fired beside the enemy.', 'Get the crosshair onto any part of them first, then shoot. The chest is the easiest place to hit.', 'Play one deathmatch where you only fire once the crosshair is touching them.'],
@@ -483,7 +495,7 @@ function tips(metrics, misses, accuracy) {
   if (misses && (misses.share >= 50 || misses.behind)) {
     out.splice(Math.min(1, out.length), 0, misses.behind
       ? { id: 'lead', title: 'Shooting behind them', why: 'When enemies move, your shots land where they were a moment ago.', proof: `${misses.n} misses checked`, fix: 'Aim at the front edge of a moving enemy, a little ahead of where they are going.', drill: 'Track a strafing bot by keeping the crosshair on its leading shoulder, never its back.' }
-      : { id: 'side', title: `Missing ${misses.where}`, why: `${SIDE[misses.where]}.`, proof: `${misses.share}% of ${misses.n} misses`, fix: misses.where === 'high' ? 'Recoil is likely lifting your gun. Pull down a little earlier and harder.' : misses.where === 'low' ? 'Rest your crosshair higher, at head height, and check you are not pulling down too hard.' : 'You are stopping short or drifting past on that side. Slow the last part of the move.', drill: 'Fire single shots and check each one against the shot map before the next.' });
+      : { id: 'side', title: `Missing ${misses.where}`, why: `${SIDE[misses.where]}.`, proof: `${Math.round((misses.share * misses.n) / 100)} of ${misses.n} misses`, fix: misses.where === 'high' ? 'Recoil is likely lifting your gun. Pull down a little earlier and harder.' : misses.where === 'low' ? 'Rest your crosshair higher, at head height, and check you are not pulling down too hard.' : 'You are stopping short or drifting past on that side. Slow the last part of the move.', drill: 'Fire single shots and check each one against the shot map before the next.' });
   }
   return out.slice(0, 3);
 }

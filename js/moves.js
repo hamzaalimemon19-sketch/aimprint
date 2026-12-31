@@ -174,13 +174,13 @@ export function movement(raw, shots, game) {
     const name = 'Still when you shoot', known = shots.map((s) => ({ t: s.t, m: movingAt(frames, s.t) })).filter((s) => s.m !== null);
     const n = known.filter((s) => !s.m).length;
     out.push(known.length < 3 ? blank('still', name, 'Needs three or more shots with a clear view around you.')
-      : { id: 'still', name, big: `${clamp((100 * n) / known.length)}%`, score: clamp((100 * n) / known.length), value: `You had stopped for ${n} of ${known.length} shots`, at: known.find((s) => s.m)?.t });
+      : { id: 'still', name, big: `${clamp((100 * n) / known.length)}`, unit: '/100', score: clamp((100 * n) / known.length), value: `You had stopped for ${n} of ${known.length} shots`, at: known.find((s) => s.m)?.t });
   } else {
     const name = 'On the move', at = [];
     for (let i = 0; i < frames.length; i += 4) { const t = frames[i].t; if (!shots.some((s) => Math.abs(s.t - t) < 0.7)) continue; const m = movingAt(frames, t); if (m !== null) at.push({ t, m }); }
     const v = (100 * at.filter((q) => q.m).length) / (at.length || 1);
     out.push(at.length < 8 ? blank('moving', name, 'Needs a longer fight with a clear view around you.')
-      : { id: 'moving', name, big: `${clamp(v)}%`, score: clamp(v * 1.25), value: 'of the fight spent moving', at: at.find((q) => !q.m)?.t });
+      : { id: 'moving', name, big: `${clamp(v * 1.25)}`, unit: '/100', score: clamp(v * 1.25), value: 'for staying on the move in fights', at: at.find((q) => !q.m)?.t });
   }
   const rate = (jumps.length / span) * 60;
   out.push({ id: 'jumps', name: 'Jumps', big: `${jumps.length}`, score: JUMPY.includes(id) ? clamp(rate * 7) : null, value: jumps.length ? `${Math.round(rate)} a minute` : 'No clear jump was seen', at: jumps[0]?.t });

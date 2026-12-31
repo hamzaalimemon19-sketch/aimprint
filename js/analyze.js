@@ -116,6 +116,23 @@ export async function findPicture(video) {
   if (r.h < 0.25 || !pair(y0, 1 - y1)) { r.y = 0; r.h = 1; }
   return r;
 }
+/** Loads a clip into a video element and returns where the game picture sits in it. Throws if the browser can't play it. */
+export async function openVideo(video, url) {
+  try {
+    await new Promise((ok, no) => {
+      video.onloadeddata = ok;
+      video.onerror = () => no(new Error('format'));
+      video.src = url;
+      video.load();
+    });
+    if (!Number.isFinite(video.duration)) { // recordings from some tools have no length written in them
+      await new Promise((ok) => { video.onseeked = ok; video.currentTime = 1e7; });
+      await new Promise((ok) => { video.onseeked = ok; video.currentTime = 0; });
+    }
+    if (!video.videoWidth) throw new Error('format');
+  } finally { video.onloadeddata = video.onerror = video.onseeked = null; }
+  return findPicture(video).catch(() => ({ x: 0, y: 0, w: 1, h: 1 }));
+}
 export function seek(video, t) {
   return new Promise((ok) => {
     if (Math.abs(video.currentTime - t) < 0.005 && video.readyState >= 2) return ok();
@@ -191,7 +208,7 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
   const screen = opt.screen.getContext('2d', { alpha: false });
 
   const frames = []; // in order; .done once every measurement is in
-  let waiting = 0, looks = 0, lastLook = -9, lastSeen = -9, lastMats = -9, lastSlots = -9;
+  let waiting = 0, lastLook = -9, lastMats = -9, lastSlots = -9;
 
   let still = null, lastStill = -EVERY;
   const grab = (t) => {
@@ -218,12 +235,12 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
     if (game.id === 'valorant' && t - lastSlots > 0.09) { lastSlots = t; jobs.push(readScreen({ kind: 'slots', pic: cut('slots', SLOTS_W, SLOTS_H, R.x + R.w / 2 - (SLOTS.w / 2) * H, R.y + SLOTS.y * H, SLOTS.w * H, SLOTS.h * H) }).then((r) => { f.slots = r; })); }
     if (game.feed && frames.length % 2) jobs.push(readScreen({ kind: 'feed', colour: game.feed, pic: cut('feed', FEED_W, FEED_H, R.x + R.w - FEED.x * H, R.y + FEED.y * H, FEED.w * H, FEED.h * H) }).then((r) => { f.feed = r ?? []; }));
     const busy = likely.some((s) => t - s > -0.35 && t - s < 0.3);
-    if (find && (busy || t - lastSeen < 0.3 || t - lastLook > 0.08)) {
+    if (find && (busy || t - lastLook > 0.05)) {
       lastLook = t; f.looked = true;
-      // Results come back up to half a second of clip late, so only a longer silence means nobody is near.
-      const wide = ++looks % 3 === 0 || (t - lastSeen > 0.7 && looks % 3 === 1);
+      // Where to look goes by the clip alone, never by how fast this computer is, so the same clip always gets the same score.
+      const turn = Math.round((t - from) * 30) % 3, wide = turn === 0 || (turn === 1 && !busy);
       jobs.push(find({ zoom: square('zoom', DET, ZOOM), zoomCrop: ZOOM, wide: wide ? square('wide', DET, WIDE) : undefined, wideCrop: WIDE, third })
-        .then((r) => { f.dets = r.boxes = r.boxes.filter((b) => plausible(b, third)); if (r.boxes.some((b) => b.s > 0.3)) lastSeen = Math.max(lastSeen, t); }));
+        .then((r) => { f.dets = r.boxes.filter((b) => plausible(b, third)); }));
     }
     Promise.all(jobs).then(() => { f.done = true; waiting--; }, (e) => { console.warn(e); f.done = true; waiting--; });
   };
@@ -284,10 +301,12 @@ export async function analyze(video, blob, opt, { onStage, onShow }) {
       try {
         if (t >= to) { ended = true; video.pause(); return; }
         const gone = t - last;
-        if (t >= from - 0.001 && gone > STEP * 0.75) {
+        // In a 60 a second clip every other frame is used. After a dropped one, get back on the same beat, so each run sees the same pictures.
+        const onBeat = gone > 0.012 && Math.abs(t * 30 - Math.round(t * 30)) < 0.24;
+        if (t >= from - 0.001 && (gone > STEP * 0.75 || onBeat)) {
           const step = usual.length > 7 ? [...usual].sort((a, b) => a - b)[usual.length >> 1] : STEP;
           if (last >= 0 && video.requestVideoFrameCallback && gone > step * 1.6 && useless < 6) { fill(t, step).catch(finish); return; }
-          if (last >= 0 && gone < 0.09) { usual.push(gone); if (usual.length > 41) usual.shift(); }
+          if (last >= 0 && gone < 0.09 && gone > STEP * 0.75) { usual.push(gone); if (usual.length > 41) usual.shift(); }
           last = t; grab(t);
           if (++clean > 120 && rate < 1 && !small) { clean = 0; rate = Math.min(1, rate * 1.12); video.playbackRate = rate; }
         }

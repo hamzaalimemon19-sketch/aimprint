@@ -1,6 +1,6 @@
 # Aimprint
 
-A free website that measures your aim from a gameplay clip. Drop in a video from Fortnite, Call of Duty, Counter-Strike 2, Valorant or another shooter. It finds each shot, marks hits and misses, gives your total accuracy, then a percentage each for aim, movement and tracking, and says what to practise.
+A free website that measures your aim from a gameplay clip. Drop in a video from Fortnite, Call of Duty, Counter-Strike 2, Valorant or another shooter. It finds each shot, marks hits and misses, gives your total accuracy, aim, movement and tracking as scores out of 100, each with a rank from Bronze to Unreal, and says what to practise. It can also compare two clips and say which one did better.
 
 Clips are never uploaded. Everything runs in the visitor's browser, so hosting is free and there is no server to look after.
 
@@ -19,6 +19,8 @@ Clips are never uploaded. Everything runs in the visitor's browser, so hosting i
 | Works out hits, skill scores and advice | `js/score.js` |
 | Finds jumps, moving or standing still, Valorant abilities and Fortnite building | `js/moves.js` |
 | Moves the wall of game logos in the background | `js/backdrop.js` |
+| Ranks, their badges, and which of two clips is better | `js/ranks.js` |
+| Compares two clips | `js/compare.js` |
 | Runs the 15-second aim test | `js/aimtest.js` |
 | The list of games | `js/games.js` |
 

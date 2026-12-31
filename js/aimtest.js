@@ -1,4 +1,5 @@
 // The aim test: 15 seconds, one target at a time. No clip needed.
+import { rankOf, badge } from './ranks.js';
 const store = { get() { try { return JSON.parse(localStorage.getItem('aimprint.test')); } catch { return null; } }, set(v) { try { localStorage.setItem('aimprint.test', JSON.stringify(v)); } catch { /* private mode */ } } };
 const SECONDS = 15, LINK = 'https://hamzaalimemon19-sketch.github.io/aimprint/';
 const some = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
@@ -38,10 +39,12 @@ export function setupAimTest(box, { onClip, onChange }) {
     const old = store.get(), best = hits > 0 && (!old || hits * acc > old.hits * old.acc);
     if (best) store.set({ acc, hits, ms });
     hud.textContent = '';
-    $('.acc').textContent = `${acc}%`;
+    const rank = rankOf(acc);
+    $('.acc').innerHTML = `${acc}<small>/100</small>`;
+    $('.won').innerHTML = `${badge(rank, 72)}<b>${rank.name}</b>`;
     $('.sum').textContent = ms ? `${some(hits, 'hit')}, ${ms} ms to each one` : 'No hits this time';
-    $('.best').textContent = best ? (old ? `New best. Your old one was ${old.acc}% with ${some(old.hits, 'hit')}.` : 'That’s your score to beat.') : old ? `Your best is ${old.acc}% with ${some(old.hits, 'hit')}.` : 'Try again and beat it.';
-    $('.dare').dataset.say = `I got ${acc}% with ${some(hits, 'hit')} in ${SECONDS} seconds on the Aimprint aim test. Beat me: ${LINK}`;
+    $('.best').textContent = best ? (old ? `New best. Your old one was ${old.acc}/100 with ${some(old.hits, 'hit')}.` : 'That’s your score to beat.') : old ? `Your best is ${old.acc}/100 with ${some(old.hits, 'hit')}.` : 'Try again and beat it.';
+    $('.dare').dataset.say = `I got ${acc}/100, ${rank.name}, with ${some(hits, 'hit')} in ${SECONDS} seconds on the Aimprint aim test. Beat me: ${LINK}`;
     $('.dare').textContent = 'Dare a friend';
     end.hidden = false; $('.again').focus();
     onChange(store.get());

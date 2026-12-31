@@ -4,18 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aimprint: free aim checker for Fortnite, COD, CS2 and Valorant clips</title>
-<meta name="claude:search" content="Aimprint measures aim accuracy from a gameplay clip. Pick a shooter such as Fortnite, Call of Duty, Counter-Strike 2 or Valorant and drop in a video. The cover shows each game with its logo, over a moving wall of game logos. It gives a total accuracy, then percentages for aim, movement and tracking, with abilities in Valorant, building in Fortnite and jumps. Also has a 15-second aim test. Half white, half black look. Also known as an aim analyzer, FPS clip analyzer or aim coach.">
-<meta name="description" content="Free aim checker for shooters. Drop in a clip from Fortnite, Call of Duty, Counter-Strike 2, Valorant and more to get your accuracy percentage and what to improve.">
+<meta name="claude:search" content="Aimprint measures aim accuracy from a gameplay clip. Pick a shooter such as Fortnite, Call of Duty, Counter-Strike 2 or Valorant and drop in a video. The cover shows each game with its logo, over a moving wall of game logos. It gives a total accuracy out of 100, then scores out of 100 for aim, movement and tracking, each with a rank from Bronze to Unreal. A second section compares two clips side by side and says which performs better. Also has a 15-second aim test. Half white, half black look. Also known as an aim analyzer, FPS clip analyzer or aim coach.">
+<meta name="description" content="Free aim checker for shooters. Drop in a clip from Fortnite, Call of Duty, Counter-Strike 2, Valorant and more to get a score out of 100, your rank and what to improve.">
 <meta name="theme-color" content="#ffffff">
 <meta name="google-site-verification" content="A931Ar5EYTziVSI7oJF-vlgPS50-0jX_mMoxP2Utw-Y">
 <link rel="canonical" href="https://hamzaalimemon19-sketch.github.io/aimprint/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Aimprint: see how good your aim really is">
-<meta property="og:description" content="Free aim checker for shooters. Drop in a clip from Fortnite, Call of Duty, Counter-Strike 2, Valorant and more to get your accuracy percentage and what to improve.">
+<meta property="og:description" content="Free aim checker for shooters. Drop in a clip from Fortnite, Call of Duty, Counter-Strike 2, Valorant and more to get a score out of 100, your rank and what to improve.">
 <meta property="og:url" content="https://hamzaalimemon19-sketch.github.io/aimprint/">
 <meta property="og:image" content="https://hamzaalimemon19-sketch.github.io/aimprint/share.png">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Aimprint","url":"https://hamzaalimemon19-sketch.github.io/aimprint/","description":"Free aim checker for shooters. Drop in a clip from Fortnite, Call of Duty, Counter-Strike 2, Valorant and more to get your accuracy percentage and what to improve.","applicationCategory":"GameApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Aimprint","url":"https://hamzaalimemon19-sketch.github.io/aimprint/","description":"Free aim checker for shooters. Drop in a clip from Fortnite, Call of Duty, Counter-Strike 2, Valorant and more to get a score out of 100, your rank and what to improve.","applicationCategory":"GameApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Extra+Condensed:wght@600;800&family=Saira:wght@400;500;600;700&display=swap">
@@ -27,6 +27,7 @@
   <a class="logo" href="#top" aria-label="Aimprint, back to top">
     <svg viewBox="0 0 40 40" aria-hidden="true"><use href="#print"/></svg><span>Aimprint</span>
   </a>
+  <a class="jump" href="#versus">Compare two clips</a>
 </header>
 
 <main id="top">
@@ -93,6 +94,8 @@
   <section class="total" id="total" tabindex="-1" aria-live="polite" hidden></section>
 
   <section class="results" id="results" aria-label="Your stats">
+    <h2 class="sr">Your ranks</h2>
+    <ol class="ladder" id="ladder"></ol>
     <p class="ready" id="ready" role="status" tabindex="-1">Press a box to see how it works</p>
     <div class="boxes">
       <article class="box" id="box-aim">
@@ -101,7 +104,7 @@
           <div class="data" id="data-aim"><p class="empty">Add a clip to see your numbers here.</p></div>
           <h3>How it works</h3>
           <p>A YOLO detector looks at the clip many times a second and draws a box around each enemy’s body and head. For every shot, the site checks if your crosshair was on them. Head or body, both count the same.</p>
-          <p>Half of your aim percentage is your total accuracy. The other half is the average of your scores for being on the enemy, crosshair placement, consistency, flicks, steadiness and spray. Your headshots are shown too, but they don’t change the percentage. A score this clip can’t show is left out.</p>
+          <p>Half of your aim score is your total accuracy. The other half is the average of your scores for being on the enemy, crosshair placement, consistency, flicks, steadiness and spray. Your headshots are shown too, but they don’t change your score. Anything this clip can’t show is left out.</p>
         </div>
       </article>
       <article class="box" id="box-move">
@@ -109,7 +112,7 @@
         <div class="in" id="in-move" hidden>
           <div class="data" id="data-move"><p class="empty">Add a clip to see your numbers here.</p></div>
           <h3>How it works</h3>
-          <p>What counts depends on your game, and your percentage is the average of these:</p>
+          <p>What counts depends on your game, and your score is the average of these:</p>
           <ul>
             <li><b>Fortnite:</b> pieces you build, and moving in fights. Every time your wood, stone or metal drops by 10, that’s one piece. Zero Build is scored on moving only.</li>
             <li><b>Valorant:</b> abilities you use, and standing still as you shoot. An ability is used when the green bar under it goes dark.</li>
@@ -127,7 +130,7 @@
           <div class="data" id="data-track"><p class="empty">Add a clip to see your numbers here.</p></div>
           <h3>How it works</h3>
           <p>Every sighting of an enemy is joined to the ones before and after it, so the site can follow them while you both move.</p>
-          <p>Your tracking percentage is how much of the fight your crosshair was on the enemy’s body or head. The fight is the time around your shots, while an enemy was in view.</p>
+          <p>Your tracking score is how much of the fight your crosshair was on the enemy’s body or head. On them all the time is 100, half the time is 50. The fight is the time around your shots, while an enemy was in view.</p>
         </div>
       </article>
       <article class="box" id="box-dash">
@@ -135,12 +138,21 @@
         <div class="in" id="in-dash" hidden>
           <div class="data" id="data-dash"><p class="empty">Add a clip to see your numbers here.</p></div>
           <h3>How it works</h3>
-          <p>Accuracy is hits divided by the shots that could be judged. The site works out your game from the look of your screen and reads the ammo number on every frame. Each time it drops by one, that is one shot. If there is no ammo number to read, it listens for the bang of your gun.</p>
+          <p>Accuracy is how many shots would hit out of 100, going by the shots that could be judged. The site works out your game from the look of your screen and reads the ammo number on every frame. Each time it drops by one, that is one shot. If there is no ammo number to read, it listens for the bang of your gun.</p>
           <p>A damage number, a hitmarker or a kill proves a hit. In games that always show one, like Fortnite, Call of Duty and Apex, a shot with none is a miss, unless your crosshair was on an enemy for nearly every shot and no signs could be read. Counter-Strike and Valorant show no hitmarkers, so there it’s a hit if your crosshair was on the enemy and a miss if it wasn’t. If it can’t tell, it says “Not sure” and leaves the shot out.</p>
           <p>Games don’t put their hit data in a video, so this is a careful reading and not the game’s own number. In Valorant and CS2, bullets also spread away from the crosshair, so shots judged by aim are an estimate.</p>
         </div>
       </article>
     </div>
+  </section>
+
+  <section class="versus" id="versus" aria-labelledby="versusName">
+    <div class="lead"><h2 id="versusName">Compare two clips</h2><p>Drop in two clips and see which one performs better.</p></div>
+    <div class="pair"></div>
+    <p class="err" role="alert" hidden></p>
+    <div class="start"><label for="vlen">Check this much of each</label><select id="vlen"><option value="15">15 seconds</option><option value="30" selected>30 seconds</option><option value="60">1 minute</option></select><button type="button" class="go" disabled>Compare my clips</button>
+    <div class="live" hidden><b class="stage-now" role="status">Getting ready</b><span class="bar"><i></i></span><span class="now"></span><button type="button" class="quiet">Stop</button></div></div>
+    <div class="duel" tabindex="-1" aria-live="polite" hidden></div>
   </section>
 </main>
 
@@ -153,7 +165,7 @@
   <div class="field"><p class="count" role="status"></p><i class="dot" hidden></i></div>
   <div class="end" hidden>
     <h2>Your aim test</h2>
-    <div class="acc"></div>
+    <div class="acc"></div><div class="won"></div>
     <p class="sum"></p><p class="best"></p>
     <div class="acts"><button type="button" class="go again">Go again</button><button type="button" class="quiet dare">Dare a friend</button><button type="button" class="quiet clip">Now check my real aim</button></div>
   </div>
