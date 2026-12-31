@@ -156,12 +156,43 @@ const PULL = {
     precise: [1.13, 'You like it precise and stable', 'Slower, so the crosshair stays where you put it.'],
     mix: [1, 'You like a mix of everything', 'No push either way.'],
   },
+  // The quick ones at the end. They describe what really happens in a fight, so they say more than a preference does.
+  flick: {
+    past: [1.12, 'Your flicks go past the enemy', 'You turn further than you mean to, so slower brings you back onto them.'],
+    short: [0.9, 'Your flicks stop short', 'You don’t reach the enemy in one go, so faster gets you there.'],
+    good: [1, 'Your flicks land', ''], unsure: [1, '', ''],
+  },
+  follow: {
+    behind: [0.92, 'You fall behind moving enemies', 'Faster helps you keep up with them.'],
+    ahead: [1.08, 'You run ahead of moving enemies', 'Slower keeps you from overtaking them.'],
+    good: [1, 'You stay on moving enemies', ''], unsure: [1, '', ''],
+  },
+  guns: {
+    close: [0.94, 'You use close range guns', 'Enemies up close cross your screen quickly, so a bit faster helps.'],
+    rifle: [1, 'You use rifles', ''],
+    far: [1.07, 'You use snipers', 'Far targets are small, so a bit slower helps.'],
+    all: [1, 'You use everything', ''],
+  },
+  hand: {
+    wrist: [0.92, 'You aim with your wrist', 'A wrist can’t go far, so it needs a bit more speed.'],
+    arm: [1.09, 'You aim with your whole arm', 'An arm has lots of room, so you can go slower and more exact.'],
+    both: [1, 'You aim with wrist and arm', ''],
+  },
+  edge: {
+    often: [0.88, 'You run out of mouse pad', 'Faster means shorter swipes, so you stay on the pad.'],
+    some: [0.96, 'You sometimes run out of mouse pad', 'A touch faster keeps you on the pad.'],
+    never: [1, 'You never run out of mouse pad', ''],
+  },
 };
+// Answers often say the same thing twice, so together they never pull further than about half again.
+const PULLS = 0.45;
 // The same, where a thumbstick needs other words.
 const THUMB = {
   shaky: 'A slower setting makes the small shakes of your thumb smaller on screen.', turn: 'A faster setting gets you round to someone behind you sooner.',
   inconsistent: 'A little slower forgives small differences in how far you push the stick.', smooth: 'Slower gives your thumb more room to make small corrections.', fast: 'Faster, so the crosshair goes as soon as you push the stick.',
 };
+// How long they've had their setting: a new one is easy to leave, an old one isn't.
+const SINCE = { days: 1.2, months: 1, years: 0.85 };
 // How far to go from what they play on now. New players have little habit to lose, professionals have a lot.
 const STEP = { beginner: 0.8, intermediate: 0.65, advanced: 0.45, pro: 0.3 };
 const HABIT = {
@@ -214,6 +245,7 @@ function aiming(g, a, now, cm) {
  * answers: { device, game, sub, current: 'vlow' | 'low' | 'medium' | 'high' | 'unknown' | 'exact', problem, style, feel, room, level }.
  * With 'exact' also dpi, sens, own and aim: { ads, scope }. turn: one of LENGTHS, or 'cm' with cm from the mouse itself. when: 'hip' | 'ads' | 'both'.
  * others: 'yes' keeps the Roblox sensitivity. drift takes the place of room for a controller.
+ * The quick ones: flick, follow, guns, hand, edge and since.
  * Unanswered questions are left out, so it can be called after every step.
  * Returns { cm, now, exact, guess, reasons: [{ way, title, text }], g, aims, both, stuck }: g is the game to write the number in.
  */
@@ -222,28 +254,29 @@ export function match(a) {
   const reasons = [g.pad ? { way: 'Middle', title: `It’s for ${g.id === 'other' ? 'controller' : `${g.name} on controller`}`, text: g.def ? 'Guides don’t agree on a number here, so this starts from the game’s own default.' : 'Starts from the middle of what player guides suggest.' } : { way: g.mid >= 38 ? 'Slower' : g.mid <= 32 ? 'Faster' : 'Middle', title: /other/.test(g.id) ? 'Your game' : `It’s for ${g.name}`, text: g.why }];
   // When it only goes wrong down the sights, the aiming setting is what has to change.
   const sights = a.when === 'ads' && !!g.aim?.some((q) => q.normal || a.aim?.[q.id] > 0);
-  let want = g.mid;
-  for (const part of ['problem', 'style', 'feel']) {
+  let pull = 0;
+  for (const part of Object.keys(PULL)) {
     const p = PULL[part][a[part]];
     if (!p) continue;
     if (part === 'problem' && sights) { reasons.push({ way: p[0] === 1 ? 'To the middle' : way(p[0]), title: p[1], text: 'It happens when you aim down sights, so your aiming setting changes for this and not your main one.' }); continue; }
-    want *= p[0];
-    reasons.push({ way: way(p[0]), title: p[1], text: (g.pad && THUMB[a[part]]) || p[2] });
+    pull += Math.log(p[0]);
+    if (p[2] && p[2] !== 'No push either way.') reasons.push({ way: way(p[0]), title: p[1], text: (g.pad && THUMB[a[part]]) || p[2] });
   }
+  let want = g.mid * Math.exp(PULLS * Math.tanh(pull / PULLS));
   // Turning right round should never need more than two swipes across the mat.
   const most = g.pad ? 1.7 : a.room ? ROOM[a.room] * 2 : 90, least = g.pad ? 0.6 : 16, tight = !g.pad && want > most;
   want = Math.max(least, Math.min(want, most));
 
   let cm = want;
   if (now !== null) {
-    let step = STEP[a.level] ?? 0.65;
+    let step = (STEP[a.level] ?? 0.65) * (SINCE[a.since] ?? 1);
     if (a.problem === 'flicks') step = Math.min(0.9, step + 0.15);
     cm = now ** (1 - step) * want ** step;
     // Whatever the other answers say, the thing they want fixed has to get better and not worse.
     if (a.problem === 'shaky' && !sights) cm = Math.max(cm, now * 1.08);
     if (a.problem === 'turn' && !sights) cm = Math.min(cm, now * 0.92);
     cm = Math.max(least * 0.75, Math.min(cm, Math.max(most, least)));
-    if (a.level) reasons.push({ way: way(cm / now), title: 'What you play on now', text: HABIT[a.level] });
+    if (a.level) reasons.push({ way: way(cm / now), title: 'What you play on now', text: a.since === 'days' ? 'You only just started using it, so it’s easy to change.' : a.since === 'years' ? 'You’ve had it for a long time, so this doesn’t go too far from it.' : HABIT[a.level] });
   }
   if (g.pad && (a.drift === 'little' || a.drift === 'lots')) reasons.push({ way: 'Bigger deadzone', title: 'Your stick drifts', text: 'A bigger deadzone ignores the small movement your stick makes by itself.' });
   if (tight || (!g.pad && now !== null && cm >= most - 0.01)) reasons.push({ way: 'Faster', title: 'You have little room', text: `Any slower and you would run out of mat before you had turned round.` });

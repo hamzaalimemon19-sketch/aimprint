@@ -375,6 +375,17 @@ test('sensitivity: every set of answers gives something playable that helps with
   assert.equal(n, SENS.length * 5 * 5 * 5 * 4 * 3 * 4);
 });
 
+test('sensitivity: the quick questions push the right way and never too far', () => {
+  const base = { device: 'mouse', game: 'cs2', current: 'unknown', problem: 'tracking', style: 'balanced', feel: 'mix', room: 'large', level: 'intermediate' }, at = (more) => match({ ...base, ...more }).cm;
+  for (const slow of [{ flick: 'past' }, { follow: 'ahead' }, { guns: 'far' }, { hand: 'arm' }]) assert.ok(at(slow) > at({}), JSON.stringify(slow));
+  for (const fast of [{ flick: 'short' }, { follow: 'behind' }, { guns: 'close' }, { hand: 'wrist' }, { edge: 'often' }]) assert.ok(at(fast) < at({}), JSON.stringify(fast));
+  for (const same of [{ flick: 'good' }, { follow: 'unsure' }, { guns: 'all' }, { hand: 'both' }, { edge: 'never' }, { since: 'months' }]) assert.equal(at(same), at({}));
+  const all = at({ problem: 'shaky', style: 'sniper', feel: 'precise', flick: 'past', follow: 'ahead', guns: 'far', hand: 'arm' });
+  assert.ok(all / at({}) < 1.57 && at({ problem: 'turn', style: 'entry', feel: 'fast', flick: 'short', follow: 'behind', guns: 'close', hand: 'wrist', edge: 'often' }) / at({}) > 0.63);
+  const step = (since) => Math.abs(Math.log(match({ ...base, current: 'high', since }).cm / match({ ...base, current: 'high' }).now));
+  assert.ok(step('days') > step('months') && step('months') > step('years'));
+});
+
 test('sensitivity: professionals move less than beginners', () => {
   const at = (level) => match({ game: 'cs2', current: 'exact', dpi: 800, sens: 2, problem: 'shaky', style: 'sniper', feel: 'precise', room: 'large', level }).cm;
   assert.ok(at('pro') < at('advanced') && at('advanced') < at('beginner'));

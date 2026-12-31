@@ -35,6 +35,13 @@ const QUESTIONS = [
   { id: 'room', on: mouse, ask: 'How much room does your mouse have?', options: () => [['small', 'Not much', 'About as wide as a sheet of paper'], ['medium', 'A normal mouse mat', 'About 40 cm across'], ['large', 'Lots', 'A desk-sized mat']] },
   { id: 'others', ask: 'Do you play other Roblox shooters too?', on: (a) => mouse(a) && match(a).both, options: (a) => [['yes', 'Yes', `Your Roblox camera sensitivity stays, so they don’t change. Only the one inside ${at(a).id === 'roblox-other' ? 'this game' : at(a).name} does`], ['no', 'No, just this one', 'Your Roblox camera sensitivity changes, because it’s the finer one']] },
   { id: 'level', ask: 'What’s your experience level?', options: () => [['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced'], ['pro', 'Professional']] },
+  // The quick ones. By now there is a result already, so these can be skipped.
+  { id: 'flick', quick: true, ask: 'When you flick to an enemy, what happens?', options: () => [['past', 'I go past them'], ['short', 'I stop before them'], ['good', 'I land on them'], ['unsure', 'I don’t know']] },
+  { id: 'follow', quick: true, ask: 'When an enemy runs past, where is your crosshair?', options: () => [['behind', 'Behind them'], ['ahead', 'In front of them'], ['good', 'On them'], ['unsure', 'I don’t know']] },
+  { id: 'guns', quick: true, ask: 'Which guns do you use most?', options: () => [['close', 'Shotguns and SMGs'], ['rifle', 'Rifles'], ['far', 'Snipers'], ['all', 'A bit of everything']] },
+  { id: 'hand', quick: true, on: mouse, ask: 'What moves when you aim?', options: () => [['wrist', 'Just my wrist'], ['arm', 'My whole arm'], ['both', 'Both']] },
+  { id: 'edge', quick: true, on: mouse, ask: 'Do you run out of mouse pad in a fight?', options: () => [['often', 'Yes, a lot'], ['some', 'Sometimes'], ['never', 'Never']] },
+  { id: 'since', quick: true, on: (a) => a.current && a.current !== 'unknown', ask: 'How long have you used your settings?', options: () => [['days', 'A few days'], ['months', 'Weeks or months'], ['years', 'A year or more']] },
 ];
 
 /* The scale runs from slow on the left to fast on the right, evenly in how it feels. */
@@ -100,6 +107,7 @@ export function setupFinder(box, { logo, game, weak }) {
     $('.back').style.visibility = step ? '' : 'hidden';
     const g = step > 1 ? at(a) : null, form = q.id === 'current' ? numbers(g) : q.id === 'turn' && canFollow() ? SPIN(!a.dpi) : '';
     $('.q').innerHTML = `<h3 tabindex="-1">${q.ask}</h3>${form ? `${form}<p class="or">${q.id === 'turn' ? 'Can’t do it right now? Pick the closest.' : 'Don’t know them? Pick the closest.'}</p>` : ''}<div class="options ${q.id}">${q.options(a).map(([id, name, note]) => `<button type="button" data-id="${id}" aria-pressed="${id === had}">${q.id === 'game' && id !== 'other' ? `${logo(id === 'roblox' ? 'arsenal' : id, esc(name))}${['destiny-2', 'tf2', 'krunker'].includes(id) ? `<small aria-hidden="true">${esc(name)}</small>` : ''}` : `<span>${esc(name)}${note ? `<small>${esc(note)}</small>` : ''}${id === hint ? '<small class="seen">Your last clip shows this</small>' : ''}</span>${q.id === 'device' ? (id === 'pad' ? STICKS : MOUSE) : ''}`}</button>`).join('')}</div>`;
+    if (q.quick) $('.q').insertAdjacentHTML('beforeend', '<button type="button" class="quiet enough">Skip the rest and show my result</button>');
     $('.q h3').focus({ preventScroll: true });
     if ($('.spin')) spinTest($('.spin'));
     // Questions differ in height, so keep the top of the new one on screen.
@@ -110,6 +118,7 @@ export function setupFinder(box, { logo, game, weak }) {
   /** The marker on the scale moves a little with every answer. */
   function pin() { const p = $('.quiz .me'); if (step > 1) p.style.left = `${place(at(a), match(a).cm)}%`; p.style.opacity = step > 1 ? 1 : 0; }
 
+  const finish = () => { save(a); reveal(); };
   function answer(id, value) {
     const drop = (...keys) => { for (const k of keys) delete a[k]; };
     if (id === 'device' && a.device !== value) a = {};
@@ -120,8 +129,7 @@ export function setupFinder(box, { logo, game, weak }) {
     if (id === 'current' && value !== 'exact') drop('dpi', 'sens', 'own', 'aim');
     if (id === 'turn' && value !== 'cm') drop('cm');
     if (++step < list().length) return ask();
-    save(a);
-    reveal();
+    finish();
   }
   /** The boxes for the numbers they play on now: every setting this game has. */
   function numbers(g) {
@@ -169,7 +177,7 @@ export function setupFinder(box, { logo, game, weak }) {
     q('.redo').addEventListener('click', () => { got = []; acts.hidden = true; area.hidden = false; said.textContent = ''; area.click(); });
     q('.use').addEventListener('click', () => { a.cm = +middle().toFixed(1); a.dpi = dpi(); answer('turn', 'cm'); });
   }
-  quiz.addEventListener('click', (e) => { const b = e.target.closest('.options button'); if (b) answer(list()[step].id, b.dataset.id); });
+  quiz.addEventListener('click', (e) => { const b = e.target.closest('.options button'); if (b) answer(list()[step].id, b.dataset.id); else if (e.target.closest('.enough')) finish(); });
   quiz.addEventListener('submit', (e) => {
     e.preventDefault();
     const box = e.target, raw = (n) => box.elements[n]?.value.trim().replace(',', '.').replace('%', '') ?? '', num = (n) => +raw(n), g = at(a), err = box.querySelector('.err');
