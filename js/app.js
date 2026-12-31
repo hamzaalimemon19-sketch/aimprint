@@ -282,7 +282,7 @@ async function run() {
   $('viewer').scrollIntoView({ block: 'center' });
   try {
     S.raw = S.rep = null;
-    $('total').hidden = true;
+    $('total').hidden = $('improve').hidden = true;
     S.raw = await analyze(video, S.blob, { start, end, game: picked(), isDemo: S.isDemo, rect: S.rect, aim: S.aim, ammoBox: S.box, screen: $('screen'), signal: ctl.signal }, {
       onStage(text) { $('liveStage').textContent = text; },
       onShow(p) {
@@ -361,8 +361,7 @@ function headline(rep) {
   if (!rep.shots.length && S.raw.count?.known) return ['No shots fired', 'Your ammo never went down in this part of the clip. Pick a part where you shoot.'];
   if (!rep.shots.length) return ['No shots found', 'Make sure you fire in this part of the clip. If there is music over it, mark your ammo number and measure again.'];
   if (rep.accuracy === null) return ['Not enough to go on', 'Most of your shots had no clear hitmarker or enemy near them, so there is no score yet. Open the dashboard to mark each shot as a hit or a miss, or try a sharper clip.'];
-  const weak = rep.tips[0];
-  return [`${rep.hits} of ${rep.judged} shots hit`, weak ? `Biggest thing to work on: ${weak.title.toLowerCase()}. ${weak.why}` : 'No clear weak spot in this clip. Try a longer or harder fight to find one.'];
+  return [`${rep.hits} of ${rep.judged} shots hit`, ''];
 }
 
 /** Where the headline came from, in one plain line. */
@@ -402,7 +401,7 @@ ladder(null);
 const BOXES = ['aim', 'move', 'track', 'dash'], SCORED = ['aim', 'move', 'track'];
 /** Empties the boxes until there is a clip to talk about. */
 function blank(note) {
-  $('total').hidden = true;
+  $('total').hidden = $('improve').hidden = true;
   ladder(null);
   $('ready').textContent = note ?? 'Press a box to see how it works';
   for (const id of SCORED) $(`pct-${id}`).hidden = true;
@@ -444,13 +443,12 @@ function dashBox(rep) {
   const [h, sub] = headline(rep), n = (k) => rep.shots.filter((s) => s.verdict === 'hit' && s.by === k && !s.edited).length, miss = rep.shots.filter((s) => s.verdict === 'miss').length;
   const proof = [[n('number'), 'damage number'], [n('marker'), 'hitmarker'], [n('kill'), 'kill'], [n('aim'), 'crosshair on them', 'crosshair on them']].filter(([k]) => k).map(([k, a, b]) => some(k, a, b));
   const span = S.raw.end - S.raw.start, left = (t) => `${(((t - S.raw.start) / span) * 100).toFixed(2)}%`, counted = rep.from === 'count' || rep.from === 'ammo';
-  return `<div class="score"><h3>Total accuracy</h3><div class="big">${outOf(rep.accuracy)}</div><p class="hits">${esc(h)}</p><p>${esc(sub)}</p></div>
+  return `<div class="score"><h3>Total accuracy</h3><div class="big">${outOf(rep.accuracy)}</div><p class="hits">${esc(h)}</p>${sub ? `<p>${esc(sub)}</p>` : ''}</div>
   ${facts([
     ['Hits', rep.shots.length ? rep.hits : null, proof.length ? `Proof: ${proof.join(', ')}` : ''],
     ['Misses', rep.shots.length ? miss : null, rep.misses?.where && rep.misses.share >= 40 ? `Most went ${rep.misses.where} of the enemy` : ''],
     ...(rep.unsure ? [['Not sure', rep.unsure, 'Left out of your score']] : []),
   ])}
-  ${rep.tips.length ? `<h3>What to improve</h3><div class="fix">${rep.tips.map((t) => `<section><h4>${esc(t.title)}</h4><p>${esc(t.why)} <b>${esc(t.proof)}.</b></p><p><b>Fix it:</b> ${esc(t.fix)}</p><p><b>Practise:</b> ${esc(t.drill)}</p>${t.at != null ? `<button type="button" class="quiet" data-go="${t.at}">See it at ${precise(t.at)}</button>` : ''}</section>`).join('')}</div>` : ''}
   <h3>Check the shots</h3><p>Tap a time to see that moment. Tap Hit, Miss or Not sure to change it, or × if it wasn’t your shot.</p>
   <div class="line" id="line">${rep.shots.map((s) => `<i class="${s.verdict}" style="left:${left(s.t)}"></i>`).join('')}<u id="head" style="left:${left(S.sel ? +S.sel : S.raw.start)}"></u></div>
   <div class="chips">${rep.shots.map((s) => `<div class="chip ${s.verdict}${S.sel === s.id ? ' sel' : ''}"><button type="button" data-shot="${s.id}">${precise(s.t)}</button><button type="button" class="v" data-flip="${s.id}">${{ hit: s.dmg ? `Hit ${s.dmg}` : s.kill ? 'Kill' : 'Hit', miss: 'Miss', unsure: 'Not sure' }[s.verdict]}</button><button type="button" class="x" data-drop="${s.id}" aria-label="Remove the shot at ${precise(s.t)}">×</button></div>`).join('')}</div>
@@ -459,6 +457,15 @@ function dashBox(rep) {
   ${rep.trust !== 'none' ? `<div class="trust"><b>${WORD[rep.trust]}</b><p>${esc(sources(rep))}</p>${rep.doubts.length ? `<ul>${rep.doubts.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}</div>` : ''}
   <div class="acts"><button type="button" class="quiet" id="copy">Copy my result</button><button type="button" class="quiet" id="again">Check another clip</button></div>`;
 }
+
+/** What to improve, right under the score: the weakest thing big and first, the others below it. */
+function improve(rep) {
+  const tip = (t, i) => `<article${i ? '' : ' class="first"'}>${i ? '' : '<p class="top1">Work on this first</p>'}<h3>${esc(t.title)}</h3><p class="why">${esc(t.why)} <b>${esc(t.proof)}.</b></p>
+    <div class="how"><div><h4>Fix it</h4><p>${esc(t.fix)}</p></div><div><h4>Practise</h4><p>${esc(t.drill)}</p></div></div>${t.at != null ? `<button type="button" class="see" data-go="${t.at}">See it at ${precise(t.at)}</button>` : ''}</article>`;
+  $('improve').hidden = !rep.tips.length && rep.accuracy === null;
+  $('improve').innerHTML = `<h2 id="improveName">What to improve</h2>${rep.tips.length ? `<div class="tips">${rep.tips.map(tip).join('')}</div>` : '<p class="none">No clear weak spot in this clip. Try a longer or harder fight to find one.</p>'}`;
+}
+$('improve').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) goTo(+b.dataset.go); });
 
 function redraw() {
   const rep = S.rep = report(S.raw, { game: game(), threshold: S.threshold, edits: S.edits, added: S.added });
@@ -475,6 +482,8 @@ function redraw() {
   const [h, sub] = headline(rep);
   $('total').innerHTML = `<h2>Total accuracy</h2><div class="huge">${outOf(all.total)}</div>${rank ? `<div class="won">${badge(rank, 92)}<b>${rank.name}</b></div>` : ''}<p class="tally">${esc(h)}${rank && toNext(all.total) ? `, ${toNext(all.total)}` : ''}</p><p class="note">${esc(rep.accuracy === null ? sub : S.isDemo ? 'Demo clip' : S.raw.game ? `Read as ${game().name}, from the look of your screen` : game().id === 'other' ? 'Game not recognised. Pick it at the top if a shot looks wrong.' : `Read as ${game().name}`)}</p>`;
   $('total').hidden = false;
+  improve(rep);
+  if (rep.tips.length) $('total').querySelector('.note').insertAdjacentHTML('beforebegin', '<a class="btn" href="#improve">See what to improve</a>');
   $('ready').textContent = 'Press a box for the details';
   document.querySelector('.chips').scrollTop = keepScroll;
 }
@@ -496,8 +505,7 @@ $('results').addEventListener('click', async (e) => {
   const line = e.target.closest('.line');
   if (line) { const r = line.getBoundingClientRect(); return goTo(S.raw.start + ((e.clientX - r.left) / r.width) * (S.raw.end - S.raw.start)); }
   if (!b) return;
-  if (d.go) goTo(+d.go);
-  else if (d.shot) { S.sel = d.shot; const s = S.rep.shots.find((q) => q.id === d.shot); redraw(); goTo(s.t, s); }
+  if (d.shot) { S.sel = d.shot; const s = S.rep.shots.find((q) => q.id === d.shot); redraw(); goTo(s.t, s); }
   else if (d.flip) { S.edits[d.flip] = S.rep.shots.find((q) => q.id === d.flip).verdict === 'hit' ? 'miss' : 'hit'; redraw(); $('results').querySelector(`[data-flip="${d.flip}"]`)?.focus({ preventScroll: true }); }
   else if (d.drop) { S.edits[d.drop] = 'gone'; redraw(); }
   else if (b.id === 'add') {
