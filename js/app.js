@@ -320,7 +320,7 @@ const versusBox = setupCompare($('versus'), {
 /* ---------- finding a sensitivity ---------- */
 setupFinder($('sens'), {
   logo,
-  game: () => { const id = S.raw?.game ?? S.pick; return id === 'warzone' ? 'cod' : gameById(id).group === 'Roblox' ? 'roblox' : id; },
+  game: () => { const id = S.raw?.game ?? S.pick; return id === 'warzone' ? 'cod' : id; },
   // The weakest thing the last clip showed, if it was weak at all.
   weak() {
     const got = [['steadiness', 'shaky'], ['steady', 'inconsistent'], ['tracking', 'tracking'], ['flicks', 'flicks']].map(([id, problem]) => ({ problem, score: S.isDemo ? null : S.rep?.metrics.find((m) => m.id === id)?.score ?? null })).filter((q) => q.score !== null && q.score < 70);

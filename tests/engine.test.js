@@ -5,7 +5,7 @@ import { findOnsets, rateOnsets, pickShots } from '../js/audio.js';
 import { aimMotion, hitmarker, digitMask, maskChange, MARK, MOTION_W, MOTION_H } from '../js/vision.js';
 import { solve, plausible } from '../js/track.js';
 import { report, scores, damageNumbers } from '../js/score.js';
-import { SENS, sensGame, gameOn, gamesOn, padSettings, padValue, dpiFor, toCm, toSens, written, chart, bandOf, span, match, ROOM } from '../js/sens.js';
+import { SENS, sensGame, gameOn, gamesOn, padSettings, padValue, dpiFor, toCm, toSens, written, chart, bandOf, span, match, ROOM, bloxOn, mouseSettings, LENGTHS } from '../js/sens.js';
 import { RANKS, rankOf, toNext, badge, versus } from '../js/ranks.js';
 import { followCount, chooseCounter, newKills, newBanners, patch as patchFor } from '../js/hud.js';
 import { guessGame, knownCounter, readKnown } from '../js/known.js';
@@ -388,7 +388,7 @@ test('sensitivity: every game speaks its own numbers', () => {
     if (g.yaw) assert.ok(Math.abs(toCm(g, dpi, toSens(g, dpi, 33)) - 33) < 1e-9, g.id);
     assert.equal(bandOf(g, g.mid).id, 'medium');
     assert.equal(new Set(rows.map((b) => span(g, dpi, b))).size, 5, g.id);
-    assert.ok(g.set.some(([, fixed]) => fixed === null));
+    assert.ok(g.set.length && g.set.every((name) => typeof name === 'string'));
     // One step of the setting must not be a big jump.
     if (g.yaw) assert.ok(g.mid / toCm(g, dpi, toSens(g, dpi, g.mid) + 10 ** -g.dp) < 1.12, g.id);
   }
@@ -412,4 +412,48 @@ test('controller: no DPI, real settings, and the right direction', () => {
   const rows = (drift) => Object.fromEntries(padSettings(gameOn('pad', 'fortnite'), 1, { drift }));
   assert.equal(rows('none')['Right stick deadzone'], '5%'); assert.equal(rows('lots')['Right stick deadzone'], '15%');
   assert.equal(rows('none')['Look horizontal speed'], '45%');
+});
+
+const blox = (more) => ({ device: 'mouse', game: 'roblox', sub: 'rivals-roblox', current: 'exact', dpi: 800, sens: 0.05, own: 50, aim: {}, turn: 'skip', problem: 'turn', when: 'both', style: 'balanced', feel: 'mix', room: 'medium', others: 'no', level: 'intermediate', ...more });
+const table = (a, dpi = a.dpi ?? 800) => Object.fromEntries(mouseSettings(match(a), a, dpi).map((q) => [q.name, q]));
+
+test('Roblox games: the game’s own sensitivity counts too', () => {
+  const m = match(blox()), t = table(blox());
+  assert.ok(Math.abs(m.now - 114.9) < 0.1); // 800 DPI, Roblox 0.05, Rivals 50%: half as fast as Roblox alone
+  assert.deepEqual([t['Rivals sensitivity'].old, t['Rivals sensitivity'].value, t['Roblox camera sensitivity'].old], ['50%', '50%', '0.05']);
+  assert.ok(+t['Roblox camera sensitivity'].value > 0.05);
+  // It would have to go past 100%, so it can't be done with that one alone.
+  assert.ok(match(blox({ others: 'yes' })).stuck);
+  // Otherwise either one makes the same change, and only that one moves.
+  const b = { sens: 0.19, own: 30 }, one = table(blox(b)), two = table(blox({ ...b, others: 'yes' }));
+  assert.equal(two['Roblox camera sensitivity'].value, '0.19'); assert.equal(one['Rivals sensitivity'].value, '30%');
+  const speed = (t) => parseFloat(t['Roblox camera sensitivity'].value) * parseFloat(t['Rivals sensitivity'].value);
+  assert.ok(Math.abs(speed(one) / speed(two) - 1) < 0.03);
+});
+
+test('Roblox games: a measured turn beats any scale', () => {
+  for (const g of bloxOn('mouse')) for (const own of g.own ? [0.3, 10, 50] : [undefined]) for (const others of ['yes', 'no']) {
+    const a = blox({ sub: g.id, sens: 0.2, own, turn: 'cm', cm: 20, problem: 'shaky', others }), m = match(a), t = table(a), now = (name) => parseFloat(t[name].value) / parseFloat(t[name].old);
+    assert.equal(m.now, 20); assert.ok(m.cm > 20 && !m.guess, g.id);
+    const total = now('Roblox camera sensitivity') * (g.own ? now(g.own.name) : 1);
+    assert.ok(Math.abs(total / (20 / m.cm) - 1) < 0.07, `${g.id} ${own} ${total}`);
+  }
+  // Without one, a rough length stands in, and with neither it says it is guessing.
+  assert.equal(match(blox({ sub: 'hypershot', own: 10, turn: 'board' })).now, LENGTHS.board);
+  assert.ok(match(blox({ sub: 'hypershot', own: 10 })).guess);
+  assert.equal(match(blox({ game: 'other', sub: undefined, own: undefined, sens: 12, turn: 'cm', cm: 20 })).now, 20);
+});
+
+test('sensitivity: the aiming setting changes when aiming is what goes wrong', () => {
+  const val = (more) => table(blox({ game: 'valorant', sub: undefined, own: undefined, sens: 0.3, aim: { scope: 1 }, problem: 'shaky', level: 'beginner', ...more }));
+  const main = 'Sensitivity: aim', scope = 'Scoped sensitivity multiplier';
+  assert.ok(+val({ when: 'ads' })[scope].value < 1); assert.equal(+val({ when: 'both' })[scope].value, 1);
+  assert.ok(+val({ when: 'both' })[main].value < +val({ when: 'ads' })[main].value);
+  // Every game, every way to answer: always something to type, never nonsense.
+  for (const g of [...gamesOn('mouse').map((q) => ({ game: q.id })), ...bloxOn('mouse').map((q) => ({ game: 'roblox', sub: q.id }))]) for (const current of ['exact', 'low', 'unknown']) for (const problem of ['shaky', 'turn', 'flicks', 'tracking']) for (const when of ['hip', 'ads', 'both']) for (const others of ['yes', 'no']) {
+    const a = blox({ ...g, current, problem, when, others, aim: { ads: 0.8, scope: 0.7 }, sens: 0.3, own: g.sub ? 40 : undefined, turn: 'paper' });
+    if (current !== 'exact') for (const k of ['dpi', 'sens', 'own', 'aim']) delete a[k];
+    const rows = mouseSettings(match(a), a, 800);
+    assert.ok(rows.length >= 2 && rows.every((q) => q.name && (q.value === null || /^\d/.test(q.value)) && !/NaN|undefined|Infinity/.test(q.old + q.value)), JSON.stringify([a, rows]));
+  }
 });

@@ -7,31 +7,62 @@
  * yaw: degrees turned by one count of the mouse at a setting of 1. dp: decimals the game's setting is worth typing.
  * mid: a normal full turn for the game, in cm. dpi: the mouse DPI to suggest.
  * pros: where the middle half of listed professionals play (ProSettings.net lists, medians 30, 52, 60 and 37 cm).
- * set: what to type where, [name in the game, fixed value or null for the sensitivity itself].
+ * set: what the game calls the sensitivity itself.
+ * aim: its settings for aiming down sights, { id, name, normal, dp, unit }. They are a share of the main one, unless alone is set.
  * rough: the scale was measured by players and can be a little off, so checking it matters more.
  */
-const ONE = [['Mouse sensitivity', null]], ADS = 'Aim down sights multiplier';
+const ONE = ['Mouse sensitivity'], ADS = 'Aim down sights multiplier';
+const aim = (id, name, normal = null, dp = 2, more = {}) => ({ id, name, normal, dp, ...more }), PCT = { unit: '%' };
 export const SENS = [
-  { id: 'fortnite', name: 'Fortnite', yaw: 0.005555, dp: 1, unit: '%', mid: 30, pros: [26, 34], set: [['X-axis sensitivity', null], ['Y-axis sensitivity', null]], why: 'You turn a lot to build and edit, so people play it fast.' },
-  { id: 'cod', name: 'Call of Duty', yaw: 0.0066, dp: 2, mid: 30, set: [['Mouse sensitivity', null], [ADS, '1.00']], why: 'Enemies are close and quick, so people play it fast.' },
-  { id: 'cs2', name: 'Counter-Strike 2', yaw: 0.022, dp: 2, mid: 48, pros: [42, 55], set: [['Mouse sensitivity', null], ['Zoom sensitivity multiplier', '1.0']], why: 'You hold angles and aim for small heads, so people play it slow.' },
-  { id: 'valorant', name: 'Valorant', yaw: 0.07, dp: 3, mid: 52, pros: [47, 73], set: [['Sensitivity: aim', null], ['Scoped sensitivity multiplier', '1']], why: 'One headshot wins the fight, so people play it slow.' },
-  { id: 'roblox', name: 'Roblox', yaw: 0.39783, dp: 3, mid: 34, rough: true, set: [['Roblox camera sensitivity', null], ['Sensitivity inside Rivals or your game', '100%']], why: 'Players jump and slide around you, so it needs to turn quickly but still stay on them.' },
-  { id: 'apex', name: 'Apex Legends', yaw: 0.022, dp: 1, mid: 36, pros: [35, 43], set: [['Mouse sensitivity', null], [ADS, '1.0']], why: 'Fights are long and people slide around, so it sits in the middle.' },
-  { id: 'marvel-rivals', name: 'Marvel Rivals', yaw: 0.0175, dp: 2, mid: 32, rough: true, set: [['Horizontal sensitivity', null], ['Vertical sensitivity', null]], why: 'Heroes fly and dive at you, so people play it fairly fast.' },
-  { id: 'overwatch', name: 'Overwatch 2', yaw: 0.0066, dp: 2, mid: 30, set: ONE, why: 'Heroes come from every side, so people play it fast.' },
-  { id: 'r6', name: 'Rainbow Six Siege', yaw: 0.00572958, dp: 0, mid: 38, dpi: 400, set: [['Horizontal sensitivity', null], ['Vertical sensitivity', null]], why: 'You peek small holes and hold doors, so it leans slow.' },
-  { id: 'pubg', name: 'PUBG', yaw: 0.05, curve: 50, dp: 0, mid: 38, rough: true, set: [['General sensitivity', null]], why: 'Fights are far away and guns kick hard, so it leans slow.' },
-  { id: 'the-finals', name: 'The Finals', yaw: 0.001, dp: 0, mid: 32, rough: true, set: ONE, why: 'Everything moves and breaks around you, so people play it fairly fast.' },
-  { id: 'tarkov', name: 'Escape from Tarkov', yaw: 0.125, dp: 2, mid: 36, rough: true, set: ONE, why: 'One good shot ends it, but you still have to check behind you.' },
-  { id: 'battlefield', name: 'Battlefield 6', yaw: null, mid: 34, set: [['cm/360, shown in the mouse sensitivity menu', null]], why: 'Big maps with close fights in between, so it sits in the middle.' },
+  { id: 'fortnite', name: 'Fortnite', yaw: 0.005555, dp: 1, unit: '%', mid: 30, pros: [26, 34], set: ['X-axis sensitivity', 'Y-axis sensitivity'], aim: [aim('ads', 'Targeting sensitivity', null, 1, PCT), aim('scope', 'Scope sensitivity', null, 1, PCT)], why: 'You turn a lot to build and edit, so people play it fast.' },
+  { id: 'cod', name: 'Call of Duty', yaw: 0.0066, dp: 2, mid: 30, set: ONE, aim: [aim('ads', ADS, 1)], why: 'Enemies are close and quick, so people play it fast.' },
+  { id: 'cs2', name: 'Counter-Strike 2', yaw: 0.022, dp: 2, mid: 48, pros: [42, 55], set: ONE, aim: [aim('scope', 'Zoom sensitivity multiplier', 1)], why: 'You hold angles and aim for small heads, so people play it slow.' },
+  { id: 'valorant', name: 'Valorant', yaw: 0.07, dp: 3, mid: 52, pros: [47, 73], set: ['Sensitivity: aim'], aim: [aim('scope', 'Scoped sensitivity multiplier', 1)], why: 'One headshot wins the fight, so people play it slow.' },
+  { id: 'roblox', name: 'Roblox', yaw: 0.39783, dp: 3, mid: 34, rough: true, set: ['Roblox camera sensitivity'], why: 'Players jump and slide around you, so it needs to turn quickly but still stay on them.' },
+  { id: 'apex', name: 'Apex Legends', yaw: 0.022, dp: 1, mid: 36, pros: [35, 43], set: ONE, aim: [aim('ads', ADS, 1)], why: 'Fights are long and people slide around, so it sits in the middle.' },
+  { id: 'marvel-rivals', name: 'Marvel Rivals', yaw: 0.0175, dp: 2, mid: 32, rough: true, set: ['Horizontal sensitivity', 'Vertical sensitivity'], why: 'Heroes fly and dive at you, so people play it fairly fast.' },
+  { id: 'overwatch', name: 'Overwatch 2', yaw: 0.0066, dp: 2, mid: 30, set: ONE, aim: [aim('scope', 'Relative aim sensitivity while zoomed', null, 1)], why: 'Heroes come from every side, so people play it fast.' },
+  { id: 'r6', name: 'Rainbow Six Siege', yaw: 0.00572958, dp: 0, mid: 38, dpi: 400, set: ['Horizontal sensitivity', 'Vertical sensitivity'], aim: [aim('ads', 'Aim down sights sensitivity', 50, 0)], why: 'You peek small holes and hold doors, so it leans slow.' },
+  { id: 'pubg', name: 'PUBG', yaw: 0.05, curve: 50, dp: 0, mid: 38, rough: true, set: ['General sensitivity'], aim: [aim('ads', 'Aim sensitivity', null, 0, { alone: true }), aim('scope', 'Scoping sensitivity', null, 0, { alone: true })], why: 'Fights are far away and guns kick hard, so it leans slow.' },
+  { id: 'the-finals', name: 'The Finals', yaw: 0.001, dp: 0, mid: 32, rough: true, set: ONE, aim: [aim('ads', 'Zoom sensitivity multiplier', 100, 0, PCT)], why: 'Everything moves and breaks around you, so people play it fairly fast.' },
+  { id: 'tarkov', name: 'Escape from Tarkov', yaw: 0.125, dp: 2, mid: 36, rough: true, set: ONE, aim: [aim('ads', 'Aiming sensitivity', null, 2, { alone: true })], why: 'One good shot ends it, but you still have to check behind you.' },
+  { id: 'battlefield', name: 'Battlefield 6', yaw: null, mid: 34, set: ['cm/360, shown in the mouse sensitivity menu'], why: 'Big maps with close fights in between, so it sits in the middle.' },
   { id: 'halo', name: 'Halo Infinite', yaw: 0.0225, dp: 1, mid: 30, rough: true, set: ONE, why: 'Fights take a while and people strafe and jump, so people play it fast.' },
-  { id: 'destiny-2', name: 'Destiny 2', yaw: 0.0066, dp: 0, mid: 30, dpi: 400, set: ONE, why: 'Enemies come from every side, so people play it fast.' },
+  { id: 'destiny-2', name: 'Destiny 2', yaw: 0.0066, dp: 0, mid: 30, dpi: 400, set: ONE, aim: [aim('ads', 'Aim down sights modifier', 1, 1)], why: 'Enemies come from every side, so people play it fast.' },
   { id: 'tf2', name: 'Team Fortress 2', yaw: 0.022, dp: 2, mid: 34, set: ONE, why: 'Scouts and Spies get behind you, so it sits in the middle.' },
-  { id: 'krunker', name: 'Krunker', yaw: 0.1375, dp: 2, mid: 28, rough: true, set: ONE, why: 'Everyone is moving at full speed, so people play it fast.' },
-  { id: 'other', name: 'Another game', yaw: null, mid: 34, set: [['Turn your mouse sensitivity up or down until a full turn takes', null]], why: 'Starts from the middle, because every game is different.' },
+  { id: 'krunker', name: 'Krunker', yaw: 0.1375, dp: 2, mid: 28, rough: true, set: ONE, aim: [aim('ads', 'Aim sensitivity', null, 2, { alone: true })], why: 'Everyone is moving at full speed, so people play it fast.' },
+  { id: 'other', name: 'Another game', yaw: null, open: true, mid: 34, set: ['Sensitivity in your game'], aim: [aim('ads', 'Aiming sensitivity')], why: 'Starts from the middle, because every game is different.' },
 ];
-export const sensGame = (id) => SENS.find((g) => g.id === id) ?? SENS.at(-1);
+
+/**
+ * Roblox games. All of them use the camera sensitivity from the Roblox menu, and many put a sensitivity of their own on top.
+ * own: that second one. one: the value that changes nothing, only where players agree on it. max: how far it surely goes.
+ * maybe: not sure the game has it, so it can be left empty.
+ */
+const own = (name, more = {}) => ({ name: `${name} sensitivity`, dp: 0, ...more }), MAYBE = { maybe: true };
+const RUN = 'Players jump and slide around you, so it needs to turn quickly but still stay on them.', HOLD = 'You hold angles and aim for heads, so it’s better a bit slow.', SNIPE = 'One shot decides it, so stopping right on someone matters more than turning fast.';
+const BLOX = [
+  ['rivals-roblox', 'Rivals', 34, RUN, own('Rivals', { unit: '%', one: 100, max: 100 }), [aim('ads', 'While aiming', 100, 0, PCT), aim('scope', 'While scoped', 100, 0, PCT)]],
+  ['arsenal', 'Arsenal', 32, RUN],
+  ['hypershot', 'Hypershot', 32, RUN, own('Hypershot'), [aim('ads', 'Aiming sensitivity')]],
+  ['bloxstrike', 'BloxStrike', 44, HOLD, own('BloxStrike'), [aim('scope', 'Scoped sensitivity')]],
+  ['one-tap', 'One Tap', 42, HOLD, own('One Tap', MAYBE), [aim('scope', 'Scoped sensitivity')]],
+  ['phantom-forces', 'Phantom Forces', 36, 'Fights go from close to far, so it sits in the middle.', own('Phantom Forces'), [aim('ads', 'Aim sensitivity multiplier', 1)]],
+  ['operation-one', 'Operation One', 42, HOLD, own('Operation One'), [aim('ads', '1x scope sensitivity', null, 0), aim('scope', '2x scope sensitivity', null, 0)]],
+  ['murderers-sheriffs', 'Murderers vs Sheriffs', 34, SNIPE, own('Game', MAYBE)],
+  ['sniper-arena', 'Sniper Arena', 40, SNIPE, own('Sniper Arena', MAYBE), [aim('scope', 'Scoped sensitivity')]],
+  ['bad-business', 'Bad Business', 34, RUN, own('Bad Business'), [aim('ads', 'Aiming sensitivity')]],
+  ['counter-blox', 'Counter Blox', 46, HOLD, own('Counter Blox', MAYBE), [aim('scope', 'Scoped sensitivity')]],
+  ['frontlines', 'Frontlines', 34, 'It plays like Call of Duty, with quick fights up close.', own('Frontlines', MAYBE), [aim('ads', 'Aiming sensitivity')]],
+  ['energy-assault', 'Energy Assault', 32, RUN, own('Energy Assault'), [aim('ads', 'Scoped sensitivity'), aim('scope', 'Sniper rifle sensitivity')]],
+  ['big-paintball', 'Big Paintball', 32, RUN, own('Big Paintball', MAYBE)],
+  ['da-hood', 'Da Hood', 34, 'People run and jump all around you, so it needs to turn quickly.', own('Da Hood', MAYBE)],
+  ['gunfight-arena', 'Gunfight Arena', 34, RUN, own('Gunfight Arena', MAYBE), [aim('ads', 'Aiming sensitivity')]],
+  ['roblox-other', 'Another Roblox game', 34, 'Starts from the middle for Roblox shooters.', own('Game', MAYBE), [aim('ads', 'Aiming sensitivity')]],
+].map(([id, name, mid, why, mine, aims]) => ({ ...SENS.find((g) => g.id === 'roblox'), id, name, mid, why, own: mine, aim: aims, roblox: true }));
+export const sensGame = (id) => SENS.find((g) => g.id === id) ?? BLOX.find((g) => g.id === id) ?? SENS.at(-1);
+/** The game the answers are about: Roblox is a second choice of its own. */
+export const pickOf = (a) => (a.game === 'roblox' && a.sub ? a.sub : a.game);
 /** 400, 800 and 1600 all work. 800 is a common pick, and Siege and Destiny only take whole numbers, so a lower DPI gives them finer steps. */
 export const dpiFor = (g) => g.dpi ?? 800;
 
@@ -78,7 +109,8 @@ const PAD = {
   other: { look: 100, step: 5, max: 300, unit: '%', def: true, set: [['Sensitivity, against the default', 1], ['Deadzone', 'dead']] },
 };
 /** The game as it is played on this device. Null when it isn't played on controller. */
-export const gameOn = (device, id) => { const g = sensGame(id); return device !== 'pad' ? g : PAD[g.id] ? { ...g, pros: null, ...PAD[g.id], pad: true, mid: 1 } : null; };
+export const gameOn = (device, id) => { const g = sensGame(id); return device !== 'pad' ? g : (PAD[g.id] ?? (g.roblox && PAD.roblox)) ? { ...g, pros: null, own: null, aim: null, open: false, ...(PAD[g.id] ?? PAD.roblox), pad: true, mid: 1 } : null; };
+export const bloxOn = (device) => BLOX.map((g) => gameOn(device, g.id));
 export const gamesOn = (device) => SENS.map((g) => gameOn(device, g.id)).filter(Boolean);
 const places = (step) => (String(step).split('.')[1] ?? '').length;
 const snap = (v, step, max = Infinity) => Math.max(step, Math.min(max, Math.round(v / step) * step));
@@ -97,6 +129,8 @@ export function padSettings(g, slow, a = {}) {
 
 /** What a rough answer is taken as, in cm. */
 const ROUGH = { vlow: 1.6, low: 1.27, medium: 1, high: 0.72 };
+/** Everyday lengths for a full turn, in cm. */
+export const LENGTHS = { card: 8, paper: 21, sheet: 30, board: 45, more: 75 };
 /** How far the mouse can go in one swipe, in cm. */
 export const ROOM = { small: 25, medium: 40, large: 70 };
 
@@ -139,19 +173,61 @@ const HABIT = {
 
 const way = (f) => (f > 1.015 ? 'Slower' : f < 0.985 ? 'Faster' : 'No change');
 
+const digits = (v) => (String(v).split('.')[1] ?? '').length;
+// How finely to write a number whose slider nobody has described: as fine as what they typed, and at least about 5%.
+const fine = (v) => Math.max(digits(v), v >= 10 ? 0 : v >= 1 ? 1 : v >= 0.1 ? 2 : 3);
+
 /**
- * answers: { game, current: 'vlow' | 'low' | 'medium' | 'high' | 'unknown' | 'exact', dpi, sens, problem, style, feel, room, level }, plus device: 'pad' and drift in place of
- * room for a controller
- * Unanswered questions are left out, so it can be called after every step. Returns { cm, now, exact, reasons: [{ way, title, text }] }.
+ * What they play on now: { now, guess, g }. now is the full turn in cm, or null. guess is true when it rests on a scale nobody has
+ * confirmed. g is the game with its scale set to this player's own numbers, so whatever the game multiplies by is already in it.
+ */
+function today(a) {
+  const g = gameOn(a.device, pickOf(a)), exact = a.current === 'exact', turn = a.turn === 'cm' ? a.cm : LENGTHS[a.turn];
+  if (g.pad) return { g, exact, now: exact ? toCm(g, a.dpi, a.sens) : ROUGH[a.current] ? g.mid * ROUGH[a.current] : null };
+  if (!exact) return { g, exact: a.turn === 'cm', now: turn ?? (ROUGH[a.current] ? g.mid * ROUGH[a.current] : null) };
+  const second = g.own && a.own > 0, sure = !g.open && !(second && !g.own.one);
+  let est = g.yaw ? toCm(g, a.dpi, a.sens) / (second && g.own.one ? a.own / g.own.one : 1) : g.mid;
+  if (!sure && (est < 12 || est > 120)) est = g.mid;
+  // A measured turn beats any scale. A rough one only counts when the scale is unknown, or clearly wrong.
+  const now = a.turn === 'cm' ? a.cm : turn && (!sure || Math.max(turn / est, est / turn) > 1.6) ? turn : est;
+  const fixed = g.curve ? g : { ...g, yaw: TURN / (a.dpi * now * a.sens), dp: g.open ? fine(a.sens) : g.dp };
+  return { g: fixed, exact: a.turn === 'cm' || (sure && now === est), guess: !sure && !turn, now };
+}
+/** The setting that changes when they'd rather leave the Roblox sensitivity alone: the game's own one. */
+const inside = (g, a, now) => ({ ...g, yaw: TURN / (a.dpi * now * a.own), dp: g.own.unit ? g.own.dp : fine(a.own), unit: g.own.unit, set: [g.own.name], inside: true });
+
+/** The aiming settings: [{ name, old, value }], value null where only the player can see what it is now. */
+function aiming(g, a, now, cm) {
+  return (g.aim ?? []).map((q) => {
+    const old = a.aim?.[q.id] > 0 ? a.aim[q.id] : null, from = old ?? q.normal, text = (v) => `${v.toFixed(old ? Math.max(digits(old), q.dp && !q.unit ? fine(old) : q.dp) : q.dp)}${q.unit ?? ''}`;
+    // They gave their numbers but not this one, and nothing is wrong with it: leave it alone.
+    if (!from || (!old && a.current === 'exact' && a.when !== 'ads')) return { name: q.name, old: null, value: null };
+    let k = 1;
+    if (a.when === 'ads') k = ['flicks', 'tracking'].includes(a.problem) ? (q.normal ? (q.normal / from) ** 0.4 : 1) : 1 / (PULL.problem[a.problem]?.[0] ?? 1);
+    // One of its own has to follow the main setting. One that is a share does so by itself, unless aiming was fine as it was.
+    if (q.alone && a.when !== 'hip' && now) k *= now / cm;
+    if (!q.alone && a.when === 'hip' && now && q.normal) k = Math.max(1, Math.min(q.normal / from, cm / now));
+    return { name: q.name, old: old && `${old}${q.unit ?? ''}`, value: text(g.curve ? Math.max(1, from + 50 * Math.log10(k)) : from * k) };
+  });
+}
+
+/**
+ * answers: { device, game, sub, current: 'vlow' | 'low' | 'medium' | 'high' | 'unknown' | 'exact', problem, style, feel, room, level }.
+ * With 'exact' also dpi, sens, own and aim: { ads, scope }. turn: one of LENGTHS, or 'cm' with cm. when: 'hip' | 'ads' | 'both'.
+ * others: 'yes' keeps the Roblox sensitivity. drift takes the place of room for a controller.
+ * Unanswered questions are left out, so it can be called after every step.
+ * Returns { cm, now, exact, guess, reasons: [{ way, title, text }], g, aims, both, stuck }: g is the game to write the number in.
  */
 export function match(a) {
-  const g = gameOn(a.device, a.game), exact = a.current === 'exact' && !!(g.yaw || g.pad);
-  const now = exact ? toCm(g, a.dpi, a.sens) : (ROUGH[a.current] ? g.mid * ROUGH[a.current] : null);
-  const reasons = [g.pad ? { way: 'Middle', title: `It’s for ${g.id === 'other' ? 'controller' : `${g.name} on controller`}`, text: g.def ? 'Guides don’t agree on a number here, so this starts from the game’s own default.' : 'Starts from the middle of what player guides suggest.' } : { way: g.mid >= 38 ? 'Slower' : g.mid <= 32 ? 'Faster' : 'Middle', title: g.id === 'other' ? 'Your game' : `It’s for ${g.name}`, text: g.why }];
+  const { g, now, exact, guess } = today(a);
+  const reasons = [g.pad ? { way: 'Middle', title: `It’s for ${g.id === 'other' ? 'controller' : `${g.name} on controller`}`, text: g.def ? 'Guides don’t agree on a number here, so this starts from the game’s own default.' : 'Starts from the middle of what player guides suggest.' } : { way: g.mid >= 38 ? 'Slower' : g.mid <= 32 ? 'Faster' : 'Middle', title: /other/.test(g.id) ? 'Your game' : `It’s for ${g.name}`, text: g.why }];
+  // When it only goes wrong down the sights, the aiming setting is what has to change.
+  const sights = a.when === 'ads' && !!g.aim?.some((q) => q.normal || a.aim?.[q.id] > 0);
   let want = g.mid;
   for (const part of ['problem', 'style', 'feel']) {
     const p = PULL[part][a[part]];
     if (!p) continue;
+    if (part === 'problem' && sights) { reasons.push({ way: p[0] === 1 ? 'To the middle' : way(p[0]), title: p[1], text: 'It happens when you aim down sights, so your aiming setting changes for this and not your main one.' }); continue; }
     want *= p[0];
     reasons.push({ way: way(p[0]), title: p[1], text: (g.pad && THUMB[a[part]]) || p[2] });
   }
@@ -165,14 +241,27 @@ export function match(a) {
     if (a.problem === 'flicks') step = Math.min(0.9, step + 0.15);
     cm = now ** (1 - step) * want ** step;
     // Whatever the other answers say, the thing they want fixed has to get better and not worse.
-    if (a.problem === 'shaky') cm = Math.max(cm, now * 1.08);
-    if (a.problem === 'turn') cm = Math.min(cm, now * 0.92);
+    if (a.problem === 'shaky' && !sights) cm = Math.max(cm, now * 1.08);
+    if (a.problem === 'turn' && !sights) cm = Math.min(cm, now * 0.92);
     cm = Math.max(least * 0.75, Math.min(cm, Math.max(most, least)));
     if (a.level) reasons.push({ way: way(cm / now), title: 'What you play on now', text: HABIT[a.level] });
   }
   if (g.pad && (a.drift === 'little' || a.drift === 'lots')) reasons.push({ way: 'Bigger deadzone', title: 'Your stick drifts', text: 'A bigger deadzone ignores the small movement your stick makes by itself.' });
   if (tight || (!g.pad && now !== null && cm >= most - 0.01)) reasons.push({ way: 'Faster', title: 'You have little room', text: `Any slower and you would run out of mat before you had turned round.` });
-  return { cm, now, exact, reasons };
+
+  // Either of two settings can make the change. The one inside the game only when it can be set close enough.
+  const both = !g.pad && a.current === 'exact' && !!g.own && a.own > 0, alt = both ? inside(g, a, now) : null;
+  const v = both ? toSens(alt, a.dpi, cm) : 0, fits = both && Math.abs(+v.toFixed(alt.dp) / v - 1) < 0.06 && !(g.own.max && v > Math.max(g.own.max, a.own));
+  return { cm, now, exact, guess: !!guess, reasons, g: fits && a.others === 'yes' ? alt : g, both: fits, stuck: both && !fits && a.others === 'yes', aims: g.pad ? [] : aiming(g, a, now, cm) };
+}
+/** Everything to type in with a mouse: [{ name, old, value }]. old is null when they didn't say, value null to leave it as it is. */
+export function mouseSettings(m, a, dpi) {
+  const { g, cm } = m, had = a.current === 'exact', put = written(g, dpi, cm), base = sensGame(pickOf(a)), say = (v, q) => `${v}${q?.unit ?? ''}`;
+  const rows = [{ name: 'Mouse DPI', old: had ? `${a.dpi}` : null, value: `${dpi}` }];
+  for (const name of g.inside ? base.set : g.set) rows.push({ name, old: had ? say(a.sens, base) : null, value: g.inside ? `${a.sens}` : put });
+  if (base.own && a.own > 0 && had) rows.push({ name: base.own.name, old: say(a.own, base.own), value: g.inside ? put : say(a.own, base.own) });
+  else if (base.own && !had) { if (base.own.one) rows.push({ name: base.own.name, old: null, value: say(base.own.one, base.own) }); else if (!base.own.maybe) rows.push({ name: base.own.name, old: null, value: null }); }
+  return [...rows, ...m.aims.filter((q) => q.value || !base.own?.maybe)];
 }
 
 const TYPES = {
@@ -183,4 +272,4 @@ const TYPES = {
   vhigh: ['Lightning', 'Much faster than normal for GAME. You spin round in a flash, but stopping on a small target takes practice.'],
 };
 /** A name and a plain description for this full turn in this game. */
-export const typeOf = (g, cm) => { const [name, text] = TYPES[bandOf(g, cm).id]; return { name, text: text.replace('GAME', g.id === 'other' ? 'a shooter' : g.name) }; };
+export const typeOf = (g, cm) => { const [name, text] = TYPES[bandOf(g, cm).id]; return { name, text: text.replace('GAME', g.id === 'other' ? 'a shooter' : g.id === 'roblox-other' ? 'Roblox' : g.name) }; };
