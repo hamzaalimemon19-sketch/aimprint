@@ -5,6 +5,7 @@ import { findOnsets, rateOnsets, pickShots } from '../js/audio.js';
 import { aimMotion, hitmarker, digitMask, maskChange, MARK, MOTION_W, MOTION_H } from '../js/vision.js';
 import { solve, plausible } from '../js/track.js';
 import { report, scores, damageNumbers } from '../js/score.js';
+import { SENS, sensGame, toCm, toSens, written, match, ROOM } from '../js/sens.js';
 import { RANKS, rankOf, toNext, badge, versus } from '../js/ranks.js';
 import { followCount, chooseCounter, newKills, newBanners, patch as patchFor } from '../js/hud.js';
 import { guessGame, knownCounter, readKnown } from '../js/known.js';
@@ -349,4 +350,31 @@ test('scores: the demo clip gives four numbers from 0 to 100', () => {
   const s = scores(report(raw, { game: { marker: true, numbers: true, view: 'first' } }));
   assert.deepEqual(Object.keys(s), ['total', 'aim', 'move', 'track']);
   for (const v of Object.values(s)) assert.ok(v === null || (Number.isInteger(v) && v >= 0 && v <= 100));
+});
+
+test('sensitivity: the numbers agree with known settings', () => {
+  const near = (a, b, d = 0.15) => assert.ok(Math.abs(a - b) < d, `${a} is not ${b}`);
+  // Medians of listed professionals: eDPI on the left, cm for a full turn on the right.
+  near(toCm(sensGame('fortnite'), 800, 6.9), 29.8); near(toCm(sensGame('apex'), 800, 1.4), 37.1); near(toCm(sensGame('valorant'), 800, 0.2725), 59.9);
+  // The usual ways to convert from CS2.
+  const from = (id) => toSens(sensGame(id), 800, toCm(sensGame('cs2'), 800, 1));
+  near(from('valorant'), 0.314, 0.002); near(from('marvel-rivals'), 1.257, 0.002); near(from('overwatch'), 3.333, 0.002); near(from('r6'), 3.84, 0.01); near(from('fortnite'), 3.96, 0.01);
+  assert.equal(written(sensGame('fortnite'), 800, 30), '6.9%');
+});
+
+test('sensitivity: every set of answers gives something playable that helps with the problem', () => {
+  let n = 0;
+  for (const { id: game } of SENS) for (const current of ['vlow', 'low', 'medium', 'high', 'unknown']) for (const problem of ['shaky', 'turn', 'inconsistent', 'tracking', 'flicks']) for (const style of ['aggressive', 'defensive', 'balanced', 'sniper', 'entry']) for (const feel of ['smooth', 'fast', 'precise', 'mix']) for (const room of Object.keys(ROOM)) for (const level of ['beginner', 'intermediate', 'advanced', 'pro']) {
+    const m = match({ game, current, problem, style, feel, room, level }), limit = Math.max(ROOM[room] * 2, 16);
+    assert.ok(m.cm >= 12 && m.cm <= limit + 0.01 && m.cm <= 95, JSON.stringify({ game, current, cm: m.cm }));
+    if (m.now && problem === 'turn') assert.ok(m.cm < m.now);
+    if (m.now && problem === 'shaky' && m.now * 1.08 < limit) assert.ok(m.cm > m.now);
+    n++;
+  }
+  assert.equal(n, 9 * 5 * 5 * 5 * 4 * 3 * 4);
+});
+
+test('sensitivity: professionals move less than beginners', () => {
+  const at = (level) => match({ game: 'cs2', current: 'exact', dpi: 800, sens: 2, problem: 'shaky', style: 'sniper', feel: 'precise', room: 'large', level }).cm;
+  assert.ok(at('pro') < at('advanced') && at('advanced') < at('beginner'));
 });

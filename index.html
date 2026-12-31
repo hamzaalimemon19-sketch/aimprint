@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aimprint: free aim checker for Fortnite, COD, CS2 and Valorant clips</title>
-<meta name="claude:search" content="Aimprint measures aim accuracy from a gameplay clip. Pick a shooter such as Fortnite, Call of Duty, Counter-Strike 2 or Valorant and drop in a video. The cover shows each game with its logo, over a moving wall of game logos. It gives a total accuracy out of 100, then scores out of 100 for aim, movement and tracking, each with a rank from Bronze to Unreal. A second section compares two clips side by side and says which performs better. Also has a 15-second aim test. Half white, half black look. Also known as an aim analyzer, FPS clip analyzer or aim coach.">
+<meta name="claude:search" content="Aimprint measures aim accuracy from a gameplay clip. Pick a shooter such as Fortnite, Call of Duty, Counter-Strike 2 or Valorant and drop in a video. The cover shows each game with its logo, over a moving wall of game logos. It gives a total accuracy out of 100, then scores out of 100 for aim, movement and tracking, each with a rank from Bronze to Unreal. A second section compares two clips side by side and says which performs better. A sensitivity finder asks 7 questions and gives a mouse sensitivity for Fortnite, Call of Duty, CS2, Valorant, Apex, Marvel Rivals, Overwatch 2 and Rainbow Six Siege. Also has a 15-second aim test. Half white, half black look. Also known as an aim analyzer, FPS clip analyzer or aim coach.">
 <meta name="description" content="Free aim checker for shooters. Drop in a clip from Fortnite, Call of Duty, Counter-Strike 2, Valorant and more to get a score out of 100, your rank and what to improve.">
 <meta name="theme-color" content="#ffffff">
 <meta name="google-site-verification" content="A931Ar5EYTziVSI7oJF-vlgPS50-0jX_mMoxP2Utw-Y">
@@ -27,7 +27,7 @@
   <a class="logo" href="#top" aria-label="Aimprint, back to top">
     <svg viewBox="0 0 40 40" aria-hidden="true"><use href="#print"/></svg><span>Aimprint</span>
   </a>
-  <a class="jump" href="#versus">Compare two clips</a>
+  <nav><a class="jump" href="#sens">Find my sensitivity</a><a class="jump" href="#versus">Compare two clips</a></nav>
 </header>
 
 <main id="top">
@@ -146,6 +146,17 @@
     </div>
   </section>
 
+  <section class="sens" id="sens" aria-labelledby="sensName">
+    <div class="begin">
+      <div class="lead"><h2 id="sensName">Find Your Perfect Sensitivity</h2><p>Answer a few questions and discover the sensitivity that matches your playstyle.</p></div>
+      <button type="button" class="go">Discover My Sensitivity →</button>
+      <button type="button" class="quiet last" hidden>See my last result</button>
+      <p class="for">7 quick questions, for mouse and keyboard players.</p>
+    </div>
+    <div class="quiz" hidden></div>
+    <div class="match" hidden></div>
+  </section>
+
   <section class="versus" id="versus" aria-labelledby="versusName">
     <div class="lead"><h2 id="versusName">Compare two clips</h2><p>Drop in two clips and see which one performs better.</p></div>
     <div class="pair"></div>
@@ -158,7 +169,7 @@
 
 <footer>
   <p>Aimprint is a free fan-made tool. It isn’t connected to any of the games or companies named here. Game names and logos belong to their owners and only show which games you can use.</p>
-  <p>Enemy detection is built on YOLOX (Apache 2.0) and runs with ONNX Runtime Web (MIT). The demo clip was recorded in <a href="https://xonotic.org" rel="noopener">Xonotic</a>, a free open-source shooter (GPL).</p>
+  <p>Enemy detection is built on YOLOX (Apache 2.0) and runs with ONNX Runtime Web (MIT). The demo clip was recorded in <a href="https://xonotic.org" rel="noopener">Xonotic</a>, a free open-source shooter (GPL). Professional players’ sensitivities come from the lists on <a href="https://prosettings.net" rel="noopener">ProSettings.net</a>.</p>
 </footer>
 
 <dialog id="test" aria-label="Aim test">
