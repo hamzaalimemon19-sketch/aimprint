@@ -25,12 +25,19 @@ export function bestGrip(shakes) {
 export const meter = (n) => `<span class="squeeze" aria-hidden="true">${GRIPS.map((_, i) => `<i${i < n ? ' class="on"' : ''}></i>`).join('')}</span>`;
 export const gripText = (n) => `${GRIPS[n - 1][0]}, ${GRIPS[n - 1][1]}`;
 
-export const GRIP = `<div class="spin grip"><p>Follow the red dot with your mouse. Hold the mouse softly at first, then squeeze a bit harder each time the page says so. It stops when it finds your grip.</p>
+export const TICK = '<svg class="ok" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28"/><path pathLength="1" d="M17 31l9 9 18-20"/></svg>';
+// The dot moves like enemies do in the game: slow and short where you hold an angle, quick and wide where everyone runs and jumps.
+const SLOW = ['valorant', 'cs2', 'r6', 'tarkov', 'pubg', 'bloxstrike', 'counter-blox', 'one-tap', 'operation-one', 'sniper-arena', 'murderers-sheriffs'];
+export const paceOf = (id) => (SLOW.includes(id) ? { slow: true, wide: 0.2, speed: 0.75, near: 70 } : { slow: false, wide: 0.37, speed: 1.25, near: 100 });
+
+/** The test for one game. name: how to call it in a sentence. */
+export const GRIP = (id, name) => `<div class="spin grip"><p>${paceOf(id).slow ? `In ${name} you aim with small, careful moves, so the dot goes slowly.` : `In ${name} enemies run and jump, so the dot goes fast and far.`} Follow it with your mouse. Start softly and squeeze a bit harder each time the page says so. You get a tick when it finds the right grip for you.</p>
   <div class="track"><button type="button" class="btn go">Start</button><b class="now" role="status"></b><i class="ball" hidden></i></div>
   <div class="found" hidden></div><div class="acts" hidden><button type="button" class="btn use">Use this grip</button><button type="button" class="quiet redo">Do it again</button></div></div>`;
 
-/** Runs the test inside el, which holds GRIP. done(grip) gets 1 to 4. */
-export function gripTest(el, done) {
+/** Runs the test inside el, which holds GRIP(id). done(grip) gets 1 to 4. */
+export function gripTest(el, id, done) {
+  const pace = paceOf(id);
   const q = (s) => el.querySelector(s), area = q('.track'), ball = q('.ball'), now = q('.now'), go = q('.go'), found = q('.found'), acts = q('.acts');
   let mouse = null, best = 1, running = false;
   area.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch') { const r = area.getBoundingClientRect(); mouse = [e.clientX - r.left, e.clientY - r.top]; } });
@@ -47,7 +54,7 @@ export function gripTest(el, done) {
       running = false; ball.hidden = true; now.textContent = ''; area.hidden = true;
       const r = bestGrip(shakes), top = Math.max(...shakes);
       best = r.grip;
-      found.innerHTML = `<h4>${gripText(best)}</h4>${meter(best)}<p>${r.same ? 'You shake about the same however hard you hold it, so keep it soft. That tires your hand less.' : 'This is how hard to grip your mouse. Your hand was steadiest like this.'}</p>
+      found.innerHTML = `${TICK}<h4>${gripText(best)}</h4>${meter(best)}<p>${r.same ? 'You shake about the same however hard you hold it, so keep it soft. That tires your hand less.' : 'This is how hard to grip your mouse. Your hand was steadiest like this.'}</p>
         <dl>${shakes.map((s, i) => `<div${i + 1 === best ? ' class="mine"' : ''}><dt>${GRIPS[i][0]}</dt><dd><i style="width:${((100 * s) / top).toFixed(0)}%"></i></dd></div>`).join('')}</dl><p class="small">A shorter bar means less shaking.</p>`;
       found.hidden = acts.hidden = false;
       q('.use').focus({ preventScroll: true });
@@ -56,9 +63,9 @@ export function gripTest(el, done) {
       if (!el.isConnected) return;
       const dt = Math.min(0.05, Math.max(0, (at - before) / 1000)), W = area.clientWidth, H = area.clientHeight;
       before = at;
-      const x = W * (0.5 + 0.36 * Math.sin(path * 0.85)), y = H * (0.6 + 0.16 * Math.sin(path * 1.3));
+      const x = W * (0.5 + pace.wide * Math.sin(path * pace.speed)), y = H * (0.6 + 0.16 * Math.sin(path * pace.speed * 1.5));
       ball.style.transform = `translate(${x}px,${y}px)`;
-      const on = mouse && Math.hypot(mouse[0] - x, mouse[1] - y) < 70;
+      const on = mouse && Math.hypot(mouse[0] - x, mouse[1] - y) < pace.near;
       ball.classList.toggle('off', !on);
       // Time only counts while they are on the dot, so nobody is measured on the way there.
       path += on || resting ? dt : 0;

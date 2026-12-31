@@ -8,7 +8,7 @@ import { report, scores, damageNumbers } from '../js/score.js';
 import { extras } from '../js/extras.js';
 import { toDesk } from '../js/mouse.js';
 import { crosshair, drawCrosshair, COLOURS } from '../js/crosshair.js';
-import { GRIPS, wobble, tooHard, bestGrip } from '../js/grip.js';
+import { GRIP, paceOf, GRIPS, wobble, tooHard, bestGrip } from '../js/grip.js';
 import { SENS, sensGame, gameOn, gamesOn, padSettings, padValue, dpiFor, toCm, toSens, written, chart, bandOf, span, match, ROOM, bloxOn, mouseSettings, LENGTHS } from '../js/sens.js';
 import { RANKS, rankOf, toNext, badge, versus } from '../js/ranks.js';
 import { followCount, chooseCounter, newKills, newBanners, patch as patchFor } from '../js/hud.js';
@@ -520,6 +520,7 @@ test('grip: finds the softest hold that is steady', () => {
   assert.deepEqual(bestGrip([4, 2.1, 2, 3]), { grip: 2, same: false });
   assert.deepEqual(bestGrip([2, 2.1, 2.05, 2.1]), { grip: 2, same: true });
   assert.equal(bestGrip([5, 4, 3, 2]).grip, GRIPS.length);
+  assert.ok(paceOf('valorant').speed < paceOf('fortnite').speed); assert.match(GRIP('valorant', 'Valorant'), /In Valorant .* slowly/); assert.match(GRIP('fortnite', 'Fortnite'), /In Fortnite .* fast/);
 });
 
 test('crosshair: every game gets one, and it follows the answers', () => {
@@ -533,4 +534,7 @@ test('crosshair: every game gets one, and it follows the answers', () => {
   assert.equal(val({ problem: 'flicks' }), '0;P;c;5;h;0;0t;1;0l;3;0o;2;0a;1;0m;0;0f;0;1b;0');
   assert.match(val({ problem: 'tracking', colour: 'green' }), /c;1;h;0;d;1;z;2;/);
   assert.equal(crosshair(gameOn('mouse', 'fortnite'), {}).rows.length, 0);
+  const cs = crosshair(gameOn('mouse', 'cs2'), { problem: 'flicks', shape: 'dotted', colour: 'pink' });
+  assert.equal(cs.best, 'small'); assert.equal(cs.id, 'dotted'); assert.equal(cs.steps.length, 3);
+  assert.equal(cs.code, 'cl_crosshairstyle 4; cl_crosshair_length 5; cl_crosshair_thickness 2; cl_crosshair_gap 5; cl_crosshairdot 1; cl_crosshaircolor 5; cl_crosshaircolor_r 255; cl_crosshaircolor_g 64; cl_crosshaircolor_b 255');
 });
