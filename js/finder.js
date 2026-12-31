@@ -1,5 +1,6 @@
 // The sensitivity finder: one question at a time, then a result to play with.
 import { ROOM, sensGame, pickOf, gameOn, gamesOn, bloxOn, dpiFor, toCm, toSens, written, chart, bandOf, span, padValue, padText, padSettings, mouseSettings, match, typeOf } from './sens.js';
+import { extras } from './extras.js';
 import { canFollow, toDesk, follow } from './mouse.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -28,7 +29,7 @@ const QUESTIONS = [
   } },
   { id: 'turn', ask: 'How far does your mouse go to spin all the way round?', on: (a) => mouse(a) && (at(a).roblox || at(a).open ? a.current === 'exact' : !at(a).yaw), options: () => [['card', 'A flick of the wrist'], ['paper', 'A short swipe'], ['sheet', 'Half my mouse pad'], ['board', 'Nearly my whole mouse pad'], ['more', 'More than one swipe'], ['skip', 'I don’t know']] },
   { id: 'problem', ask: 'What’s your biggest problem?', options: () => [['shaky', 'My aim feels shaky'], ['turn', 'I can’t turn around fast enough'], ['inconsistent', 'My aim is inconsistent'], ['tracking', 'I struggle with tracking enemies'], ['flicks', 'I struggle with flick shots']] },
-  { id: 'when', ask: 'When does that happen?', on: (a) => mouse(a) && !!at(a).aim?.some((q) => q.normal || a.aim?.[q.id]), options: () => [['hip', 'When I’m not aiming down sights'], ['ads', 'When I aim down sights or scope in'], ['both', 'Both']] },
+  { id: 'when', ask: 'When does that happen?', on: (a) => mouse(a) && !!at(a).aim?.some((q) => q.normal || q.same || a.aim?.[q.id]), options: () => [['hip', 'When I’m not aiming down sights'], ['ads', 'When I aim down sights or scope in'], ['both', 'Both']] },
   { id: 'style', ask: 'What’s your playstyle?', options: (a) => [['aggressive', 'Aggressive', 'You go looking for fights'], ['defensive', 'Defensive', 'You hold a spot and wait'], ['balanced', 'Balanced', 'A bit of both'], ['sniper', 'Sniper or precision', 'You pick people off from far away'], ['entry', ...(FIRST[a.game] ?? (['cs2', 'valorant', 'r6', 'bloxstrike', 'counter-blox', 'operation-one', 'one-tap'].includes(pickOf(a)) ? ENTRY : RUSHER))]] },
   { id: 'feel', ask: 'How do you prefer your aim?', options: () => [['smooth', 'Smooth and controlled'], ['fast', 'Fast and responsive'], ['precise', 'Precise and stable'], ['mix', 'A mix of everything']] },
   { id: 'drift', on: (a) => !mouse(a), ask: 'Does your aim move when you let go of the stick?', options: () => [['none', 'No, it stays still'], ['little', 'A little'], ['lots', 'Yes, a lot'], ['unsure', 'I don’t know', 'You can test it at the end']] },
@@ -205,7 +206,7 @@ export function setupFinder(box, { logo, game, weak }) {
     result.innerHTML = `
       <h2 tabindex="-1">${open ? 'Your settings' : `Your ${esc(g.name)} settings`}</h2>
       <div class="duo${pad ? ' sticks' : ''}">${pad ? mine.slice(0, 2).map(([name, v]) => `<div><span>${esc(short(name))}</span><b>${v}</b></div>`).join('') : `<div><span>Mouse DPI</span><b class="big-dpi"></b></div><div><span>${g.yaw ? esc(main) : 'Mouse for a full turn'}</span><b class="number"></b></div>`}</div>
-      ${pad ? '' : '<section class="inside"><h3></h3><dl></dl></section>'}
+      <section class="inside"></section>
       <p class="name">${type.name}</p>
       <p class="say">${type.text}</p>${change ? `<p class="say">${change}</p>` : ''}
       <div class="dial">
@@ -231,15 +232,15 @@ export function setupFinder(box, { logo, game, weak }) {
     const row = ([name, value, on]) => `<div${on ? ' class="mine"' : ''}><dt>${esc(name)}</dt><dd>${value}</dd></div>`;
     const fill = () => {
       const value = written(g, dpi, m.cm);
-      if (!pad) {
-        $('.number').textContent = g.inside ? a.sens : value; $('.big-dpi').textContent = dpi;
-        // The game's own settings, as big as the rest: they are the ones people look for.
-        const more = mouseSettings(m, a, dpi).filter((q) => q.extra), said = (q) => (q.value === null ? 'Type yours in at the start to get a number' : !q.old ? (q.moved ? 'Changed because your aim goes wrong here' : a.current === 'exact' ? 'You left it empty, so this is the normal setting' : 'The normal setting') : parseFloat(q.old) === parseFloat(q.value) ? 'Stays the same' : `It was ${q.old}`);
-        $('.inside').hidden = !more.length;
-        $('.inside h3').textContent = g.roblox ? (open ? 'Settings inside your game' : `Settings inside ${g.name}`) : 'Settings for aiming';
-        $('.inside dl').innerHTML = more.map((q) => `<div><dt>${esc(q.name)}</dt><dd${q.value === null ? ' class="keep"' : ''}>${q.value ?? 'Keep yours'}</dd><dd class="note">${said(q)}</dd></div>`).join('');
-      }
-      $('.type-in').innerHTML = (mine ?? mouseSettings(m, a, dpi).map((q) => [q.name, q.value === null ? 'Keep yours' : q.old && parseFloat(q.old) !== parseFloat(q.value) ? `<s>${q.old}</s> <i>to</i> ${q.value}` : q.value])).map((q) => row(q)).join('');
+      if (!pad) { $('.number').textContent = g.inside ? a.sens : value; $('.big-dpi').textContent = dpi; }
+      // Everything else the game has, as big as the rest: these are the ones people look for.
+      const more = pad ? [] : mouseSettings(m, a, dpi).filter((q) => q.extra);
+      const said = (q) => (q.value === null ? (q.maybe ? 'Only if your game has it' : 'Start with what the game gives you') : !q.old ? (q.moved ? 'Changed because your aim goes wrong here' : a.current === 'exact' ? 'You left it empty, so this is a normal setting' : 'A normal setting') : parseFloat(q.old) === parseFloat(q.value) ? 'Stays the same' : `It was ${q.old}`);
+      const also = extras(g), rows = [...(mine ?? []).slice(2).map(([name, v]) => [name, v, '']), ...also.rows];
+      $('.inside').innerHTML = `<h3>Settings inside ${open ? 'your game' : esc(g.name)}</h3>${also.where ? `<p>${open ? 'Look in' : 'Find them in'} ${esc(also.where)}.</p>` : also.maybe && !more.length ? '<p>Set these if your game has them.</p>' : ''}
+        ${more.length ? `<dl class="own">${more.map((q) => `<div><dt>${esc(q.name)}</dt><dd${q.value === null ? ' class="keep"' : ''}>${q.value ?? 'Default'}</dd><dd class="note">${said(q)}</dd></div>`).join('')}</dl><h4>Set these too${also.maybe ? ', if your game has them' : ''}</h4>` : ''}
+        <dl class="also">${rows.map(([name, v, why]) => `<div><dt>${esc(name)}${why ? `<small>${esc(why)}</small>` : ''}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
+      $('.type-in').innerHTML = (mine ?? mouseSettings(m, a, dpi).map((q) => [q.name, q.value === null ? 'Default' : q.old && parseFloat(q.old) !== parseFloat(q.value) ? `<s>${q.old}</s> <i>to</i> ${q.value}` : q.value])).map((q) => row(q)).join('');
       if ($('.feel')) $('.feel').textContent = canFollow() ? `The circle turns with your real mouse, like your game will. Red is your new setting${m.now ? ' and grey is your old one' : ''}. Your mouse has to be on ${dpi} DPI for this.` : 'Slide the mouse across your mat and watch how far you turn.';
       const band = bandOf(g, m.cm).id;
       $('.chart').innerHTML = chart(g).map((b) => row([b.name, span(g, dpi, b), b.id === band])).join('');

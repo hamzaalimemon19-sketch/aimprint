@@ -9,28 +9,29 @@
  * pros: where the middle half of listed professionals play (ProSettings.net lists, medians 30, 52, 60 and 37 cm).
  * set: what the game calls the sensitivity itself.
  * aim: its settings for aiming down sights, { id, name, normal, dp, unit }. They are a share of the main one, unless alone is set.
+ *   same: starts out as the same number as the main one.
  * rough: the scale was measured by players and can be a little off, so checking it matters more.
  */
 const ONE = ['Mouse sensitivity'], ADS = 'Aim down sights multiplier';
 const aim = (id, name, normal = null, dp = 2, more = {}) => ({ id, name, normal, dp, ...more }), PCT = { unit: '%' };
 export const SENS = [
-  { id: 'fortnite', name: 'Fortnite', yaw: 0.005555, dp: 1, unit: '%', mid: 30, pros: [26, 34], set: ['X-axis sensitivity', 'Y-axis sensitivity'], aim: [aim('ads', 'Targeting sensitivity', null, 1, PCT), aim('scope', 'Scope sensitivity', null, 1, PCT)], why: 'You turn a lot to build and edit, so people play it fast.' },
+  { id: 'fortnite', name: 'Fortnite', yaw: 0.005555, dp: 1, unit: '%', mid: 30, pros: [26, 34], set: ['X-axis sensitivity', 'Y-axis sensitivity'], aim: [aim('ads', 'Targeting sensitivity', 45, 0, PCT), aim('scope', 'Scope sensitivity', 45, 0, PCT)], why: 'You turn a lot to build and edit, so people play it fast.' },
   { id: 'cod', name: 'Call of Duty', yaw: 0.0066, dp: 2, mid: 30, set: ONE, aim: [aim('ads', ADS, 1)], why: 'Enemies are close and quick, so people play it fast.' },
   { id: 'cs2', name: 'Counter-Strike 2', yaw: 0.022, dp: 2, mid: 48, pros: [42, 55], set: ONE, aim: [aim('scope', 'Zoom sensitivity multiplier', 1)], why: 'You hold angles and aim for small heads, so people play it slow.' },
-  { id: 'valorant', name: 'Valorant', yaw: 0.07, dp: 3, mid: 52, pros: [47, 73], set: ['Sensitivity: aim'], aim: [aim('scope', 'Scoped sensitivity multiplier', 1)], why: 'One headshot wins the fight, so people play it slow.' },
+  { id: 'valorant', name: 'Valorant', yaw: 0.07, dp: 3, mid: 52, pros: [47, 73], set: ['Sensitivity: aim'], aim: [aim('ads', 'ADS sensitivity multiplier', 1), aim('scope', 'Scoped sensitivity multiplier', 1)], why: 'One headshot wins the fight, so people play it slow.' },
   { id: 'roblox', name: 'Roblox', yaw: 0.39783, dp: 3, mid: 34, rough: true, set: ['Roblox camera sensitivity'], why: 'Players jump and slide around you, so it needs to turn quickly but still stay on them.' },
   { id: 'apex', name: 'Apex Legends', yaw: 0.022, dp: 1, mid: 36, pros: [35, 43], set: ONE, aim: [aim('ads', ADS, 1)], why: 'Fights are long and people slide around, so it sits in the middle.' },
-  { id: 'marvel-rivals', name: 'Marvel Rivals', yaw: 0.0175, dp: 2, mid: 32, rough: true, set: ['Horizontal sensitivity', 'Vertical sensitivity'], why: 'Heroes fly and dive at you, so people play it fairly fast.' },
-  { id: 'overwatch', name: 'Overwatch 2', yaw: 0.0066, dp: 2, mid: 30, set: ONE, aim: [aim('scope', 'Relative aim sensitivity while zoomed', null, 1)], why: 'Heroes come from every side, so people play it fast.' },
+  { id: 'marvel-rivals', name: 'Marvel Rivals', yaw: 0.0175, dp: 2, mid: 32, rough: true, set: ['Horizontal sensitivity', 'Vertical sensitivity'], aim: [aim('ads', 'Aiming sensitivity, for each hero')], why: 'Heroes fly and dive at you, so people play it fairly fast.' },
+  { id: 'overwatch', name: 'Overwatch 2', yaw: 0.0066, dp: 2, mid: 30, set: ONE, aim: [aim('scope', 'Aim while zoomed: Widowmaker, Ana', 37.9, 1, PCT), aim('ads', 'Aim while zoomed: Ashe', 51.5, 1, PCT)], why: 'Heroes come from every side, so people play it fast.' },
   { id: 'r6', name: 'Rainbow Six Siege', yaw: 0.00572958, dp: 0, mid: 38, dpi: 400, set: ['Horizontal sensitivity', 'Vertical sensitivity'], aim: [aim('ads', 'Aim down sights sensitivity', 50, 0)], why: 'You peek small holes and hold doors, so it leans slow.' },
-  { id: 'pubg', name: 'PUBG', yaw: 0.05, curve: 50, dp: 0, mid: 38, rough: true, set: ['General sensitivity'], aim: [aim('ads', 'Aim sensitivity', null, 0, { alone: true }), aim('scope', 'Scoping sensitivity', null, 0, { alone: true })], why: 'Fights are far away and guns kick hard, so it leans slow.' },
+  { id: 'pubg', name: 'PUBG', yaw: 0.05, curve: 50, dp: 0, mid: 38, rough: true, set: ['General sensitivity'], aim: [aim('ads', 'Aim sensitivity', null, 0, { alone: true, same: true }), aim('scope', 'Scoping sensitivity', null, 0, { alone: true, same: true })], why: 'Fights are far away and guns kick hard, so it leans slow.' },
   { id: 'the-finals', name: 'The Finals', yaw: 0.001, dp: 0, mid: 32, rough: true, set: ONE, aim: [aim('ads', 'Zoom sensitivity multiplier', 100, 0, PCT)], why: 'Everything moves and breaks around you, so people play it fairly fast.' },
-  { id: 'tarkov', name: 'Escape from Tarkov', yaw: 0.125, dp: 2, mid: 36, rough: true, set: ONE, aim: [aim('ads', 'Aiming sensitivity', null, 2, { alone: true })], why: 'One good shot ends it, but you still have to check behind you.' },
-  { id: 'battlefield', name: 'Battlefield 6', yaw: null, mid: 34, set: ['cm/360, shown in the mouse sensitivity menu'], why: 'Big maps with close fights in between, so it sits in the middle.' },
-  { id: 'halo', name: 'Halo Infinite', yaw: 0.0225, dp: 1, mid: 30, rough: true, set: ONE, why: 'Fights take a while and people strafe and jump, so people play it fast.' },
+  { id: 'tarkov', name: 'Escape from Tarkov', yaw: 0.125, dp: 2, mid: 36, rough: true, set: ONE, aim: [aim('ads', 'Aiming sensitivity', null, 2, { alone: true, same: true })], why: 'One good shot ends it, but you still have to check behind you.' },
+  { id: 'battlefield', name: 'Battlefield 6', yaw: null, mid: 34, set: ['cm/360, shown in the mouse sensitivity menu'], aim: [aim('ads', 'Zoom sensitivity', 100, 0, PCT)], why: 'Big maps with close fights in between, so it sits in the middle.' },
+  { id: 'halo', name: 'Halo Infinite', yaw: 0.0225, dp: 1, mid: 30, rough: true, set: ONE, aim: [aim('ads', 'Zoom sensitivity')], why: 'Fights take a while and people strafe and jump, so people play it fast.' },
   { id: 'destiny-2', name: 'Destiny 2', yaw: 0.0066, dp: 0, mid: 30, dpi: 400, set: ONE, aim: [aim('ads', 'Aim down sights modifier', 1, 1)], why: 'Enemies come from every side, so people play it fast.' },
-  { id: 'tf2', name: 'Team Fortress 2', yaw: 0.022, dp: 2, mid: 34, set: ONE, why: 'Scouts and Spies get behind you, so it sits in the middle.' },
-  { id: 'krunker', name: 'Krunker', yaw: 0.1375, dp: 2, mid: 28, rough: true, set: ONE, aim: [aim('ads', 'Aim sensitivity', null, 2, { alone: true })], why: 'Everyone is moving at full speed, so people play it fast.' },
+  { id: 'tf2', name: 'Team Fortress 2', yaw: 0.022, dp: 2, mid: 34, set: ONE, aim: [aim('scope', 'zoom_sensitivity_ratio, in the console', 0.79)], why: 'Scouts and Spies get behind you, so it sits in the middle.' },
+  { id: 'krunker', name: 'Krunker', yaw: 0.1375, dp: 2, mid: 28, rough: true, set: ['Sensitivity X', 'Sensitivity Y'], aim: [aim('ads', 'Aim sensitivity, X and Y', null, 2, { alone: true, same: true })], why: 'Everyone is moving at full speed, so people play it fast.' },
   { id: 'other', name: 'Another game', yaw: null, open: true, mid: 34, set: ['Sensitivity in your game'], aim: [aim('ads', 'Aiming sensitivity')], why: 'Starts from the middle, because every game is different.' },
 ];
 
@@ -227,17 +228,20 @@ function today(a) {
 /** The setting that changes when they'd rather leave the Roblox sensitivity alone: the game's own one. */
 const inside = (g, a, now) => ({ ...g, yaw: TURN / (a.dpi * now * a.own), dp: g.own.unit ? g.own.dp : fine(a.own), unit: g.own.unit, set: [g.own.name], inside: true });
 
-/** The aiming settings: [{ name, old, value, moved }], value null where only the player can see what it is now. */
+/** The aiming settings: [{ name, old, value, moved, fit }], value null where nobody knows a normal number. fit(dpi) writes one that
+ * stands on its own, which has to follow the mouse's DPI. */
 function aiming(g, a, now, cm) {
   return (g.aim ?? []).map((q) => {
     const old = a.aim?.[q.id] > 0 ? a.aim[q.id] : null, from = old ?? q.normal, text = (v) => `${v.toFixed(old ? Math.max(digits(old), q.dp && !q.unit ? fine(old) : q.dp) : q.dp)}${q.unit ?? ''}`;
-    if (!from) return { name: q.name, old: null, value: null };
+    if (!from && !q.same) return { name: q.name, old: null, value: null };
     let k = 1;
     if (a.when === 'ads') k = ['flicks', 'tracking'].includes(a.problem) ? (q.normal ? (q.normal / from) ** 0.4 : 1) : 1 / (PULL.problem[a.problem]?.[0] ?? 1);
     // One of its own has to follow the main setting. One that is a share does so by itself, unless aiming was fine as it was.
+    if (!from) return { name: q.name, moved: k !== 1, old: null, value: null, fit: (dpi) => written(g, dpi, cm / k) };
     if (q.alone && a.when !== 'hip' && now) k *= now / cm;
     if (!q.alone && a.when === 'hip' && now && q.normal) k = Math.max(1, Math.min(q.normal / from, cm / now));
-    return { name: q.name, moved: k !== 1, old: old && `${old}${q.unit ?? ''}`, value: text(g.curve ? Math.max(1, from + 50 * Math.log10(k)) : from * k) };
+    const put = (f) => text(g.curve ? Math.max(1, from + 50 * Math.log10(f)) : from * f);
+    return { name: q.name, moved: k !== 1, old: old && `${old}${q.unit ?? ''}`, value: put(k), fit: q.alone ? (dpi) => put(a.dpi ? (k * a.dpi) / dpi : k) : null };
   });
 }
 
@@ -253,7 +257,7 @@ export function match(a) {
   const { g, now, exact, guess } = today(a);
   const reasons = [g.pad ? { way: 'Middle', title: `It’s for ${g.id === 'other' ? 'controller' : `${g.name} on controller`}`, text: g.def ? 'Guides don’t agree on a number here, so this starts from the game’s own default.' : 'Starts from the middle of what player guides suggest.' } : { way: g.mid >= 38 ? 'Slower' : g.mid <= 32 ? 'Faster' : 'Middle', title: /other/.test(g.id) ? 'Your game' : `It’s for ${g.name}`, text: g.why }];
   // When it only goes wrong down the sights, the aiming setting is what has to change.
-  const sights = a.when === 'ads' && !!g.aim?.some((q) => q.normal || a.aim?.[q.id] > 0);
+  const sights = a.when === 'ads' && !!g.aim?.some((q) => q.normal || q.same || a.aim?.[q.id] > 0);
   let pull = 0;
   for (const part of Object.keys(PULL)) {
     const p = PULL[part][a[part]];
@@ -286,15 +290,17 @@ export function match(a) {
   const v = both ? toSens(alt, a.dpi, cm) : 0, fits = both && Math.abs(+v.toFixed(alt.dp) / v - 1) < 0.06 && !(g.own.max && v > Math.max(g.own.max, a.own));
   return { cm, now, exact, guess: !!guess, reasons, g: fits && a.others === 'yes' ? alt : g, both: fits, stuck: both && !fits && a.others === 'yes', aims: g.pad ? [] : aiming(g, a, now, cm) };
 }
-/** Everything to type in with a mouse: [{ name, old, value, extra }]. old is null when they didn't say, value null to leave it as it is.
+/** Everything to type in with a mouse: [{ name, old, value, extra }]. old is null when they didn't say, value null where the game's default is the best start.
+ * maybe marks one that not every game has.
  * extra marks what comes on top of the DPI and the main sensitivity: the settings inside a Roblox game, and the ones for aiming. */
 export function mouseSettings(m, a, dpi) {
   const { g, cm } = m, had = a.current === 'exact', put = written(g, dpi, cm), base = sensGame(pickOf(a)), say = (v, q) => `${v}${q?.unit ?? ''}`;
   const rows = [{ name: 'Mouse DPI', old: had ? `${a.dpi}` : null, value: `${dpi}` }];
   for (const name of g.inside ? base.set : g.set) rows.push({ name, old: had ? say(a.sens, base) : null, value: g.inside ? `${a.sens}` : put });
   if (base.own && a.own > 0 && had) rows.push({ extra: true, name: base.own.name, old: say(a.own, base.own), value: g.inside ? put : say(a.own, base.own) });
-  else if (base.own && !had) { if (base.own.one) rows.push({ extra: true, name: base.own.name, old: null, value: say(base.own.one, base.own) }); else if (!base.own.maybe) rows.push({ extra: true, name: base.own.name, old: null, value: null }); }
-  return [...rows, ...m.aims.filter((q) => q.value || !base.own?.maybe).map((q) => ({ ...q, extra: true }))];
+  else if (base.own && !had) { if (base.own.one) rows.push({ extra: true, name: base.own.name, old: null, value: say(base.own.one, base.own) }); else rows.push({ extra: true, name: base.own.name, old: null, value: null, maybe: !!base.own.maybe }); }
+  else if (base.own) rows.push({ extra: true, name: base.own.name, old: null, value: null, maybe: true });
+  return [...rows, ...m.aims.map((q) => ({ ...q, value: q.fit?.(dpi) ?? q.value, extra: true, maybe: !q.value && !q.fit && (!!base.own?.maybe || base.id === 'other') }))];
 }
 
 const TYPES = {

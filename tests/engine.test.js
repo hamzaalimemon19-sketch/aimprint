@@ -5,6 +5,7 @@ import { findOnsets, rateOnsets, pickShots } from '../js/audio.js';
 import { aimMotion, hitmarker, digitMask, maskChange, MARK, MOTION_W, MOTION_H } from '../js/vision.js';
 import { solve, plausible } from '../js/track.js';
 import { report, scores, damageNumbers } from '../js/score.js';
+import { extras } from '../js/extras.js';
 import { toDesk } from '../js/mouse.js';
 import { SENS, sensGame, gameOn, gamesOn, padSettings, padValue, dpiFor, toCm, toSens, written, chart, bandOf, span, match, ROOM, bloxOn, mouseSettings, LENGTHS } from '../js/sens.js';
 import { RANKS, rankOf, toNext, badge, versus } from '../js/ranks.js';
@@ -451,6 +452,27 @@ test('Roblox games: Rivals always gets numbers for its own settings', () => {
     assert.deepEqual(mine.map((q) => q.name), ['Rivals sensitivity', 'While aiming', 'While scoped']);
     assert.ok(mine.every((q) => /^\d+%$/.test(q.value)), JSON.stringify(mine));
   }
+});
+
+test('every game gets its own settings', () => {
+  const games = [...gamesOn('mouse').filter((g) => g.id !== 'roblox'), ...bloxOn('mouse')], text = (v) => typeof v === 'string' && v && !/NaN|undefined|Infinity|null/.test(v);
+  for (const g of games) for (const when of ['hip', 'ads', 'both']) {
+    const a = { device: 'mouse', game: g.roblox ? 'roblox' : g.id, sub: g.roblox ? g.id : undefined, current: 'medium', problem: 'shaky', when, style: 'balanced', feel: 'mix', level: 'intermediate' }, m = match(a);
+    const own = mouseSettings(m, a, 800).filter((q) => q.extra), { rows } = extras(m.g);
+    assert.ok(own.length + rows.length >= 2, g.id);
+    assert.ok(own.every((q) => q.value === null || /^\d/.test(q.value)), g.id);
+    assert.ok(rows.every((r) => r.length === 3 && r.every(text)), g.id);
+    if (!g.roblox && !['cs2', 'tf2', 'other', 'halo', 'marvel-rivals'].includes(g.id)) assert.ok(own.length && own.every((q) => q.value), g.id);
+  }
+  for (const g of [...gamesOn('pad'), ...bloxOn('pad')]) assert.ok(extras(g).rows.every((r) => r.every(text)));
+});
+
+test('settings that stand on their own follow the DPI', () => {
+  const base = { device: 'mouse', game: 'tarkov', problem: 'tracking', when: 'both', style: 'balanced', feel: 'mix', level: 'pro' };
+  const at = (a, dpi) => +mouseSettings(match(a), a, dpi).find((q) => q.name === 'Aiming sensitivity').value;
+  assert.ok(Math.abs(at({ ...base, current: 'medium' }, 400) / at({ ...base, current: 'medium' }, 800) - 2) < 0.1);
+  const mine = { ...base, current: 'exact', dpi: 800, sens: 0.3, aim: { ads: 0.4 } };
+  assert.ok(Math.abs(at(mine, 400) / at(mine, 800) - 2) < 0.1);
 });
 
 test('Roblox games: a turn made with the mouse beats a scale nobody knows', () => {
