@@ -18,9 +18,10 @@ const slotHtml = (n) => `<div class="slot" data-n="${n}">
 
 /**
  * lock(true) is called while measuring, so nothing else on the page starts at the same time; it returns false if
- * something is already running. game() gives the picked game, or null to work it out from each clip.
+ * something is already running. game() gives the picked game, and
+ * needGame(button) sends the player off to pick one and returns true if they haven't.
  */
-export function setupCompare(box, { game, lock }) {
+export function setupCompare(box, { game, needGame, lock }) {
   const $ = (q) => box.querySelector(q);
   $('.pair').innerHTML = slotHtml(1) + slotHtml(2);
   const go = $('.go'), duel = $('.duel'), live = $('.live'), fail = (m) => { $('.pair + .err').textContent = m; $('.pair + .err').hidden = !m; };
@@ -73,7 +74,7 @@ export function setupCompare(box, { game, lock }) {
     const video = s.q('video'), screen = s.q('canvas'), pick = game();
     const start = +s.q('input[type=range]').value, end = Math.min(video.duration - 0.02, start + +$('select').value);
     // A clip that hasn't changed since last time keeps its reading.
-    const key = `${start}/${end}/${pick?.id ?? 'auto'}`;
+    const key = `${start}/${end}/${pick.id}`;
     if (!s.raw || s.key !== key) {
       s.raw = null;
       video.controls = false;
@@ -92,7 +93,7 @@ export function setupCompare(box, { game, lock }) {
   }
 
   async function run() {
-    if (ctl || !lock(true)) return;
+    if (ctl || needGame(go) || !lock(true)) return;
     ctl = new AbortController();
     clear(); ready();
     live.hidden = false; $('.pair').inert = true; $('select').disabled = true;

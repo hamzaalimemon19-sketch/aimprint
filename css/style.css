@@ -57,10 +57,9 @@ header{display:flex;align-items:center;justify-content:space-between;gap:16px;pa
 .card .tick{position:absolute;top:10px;right:10px}
 [aria-pressed=true] .tick{visibility:visible}
 .card[aria-pressed=true]{outline:4px solid var(--red);outline-offset:3px}
-.else{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.auto,.more{min-height:56px;padding:6px 18px;border:0;border-radius:12px;font:800 25px/1 var(--h);cursor:pointer;text-align:left}
-.auto{display:flex;align-items:center;justify-content:space-between;background:var(--ink);color:#fff}
-.auto:hover{background:var(--ink3)}
+.else{display:grid}
+.need{padding:14px 18px;border-radius:12px;background:var(--red);color:var(--ink);font:800 28px/1.1 var(--h);text-align:center;max-width:none}
+.more{min-height:56px;padding:6px 18px;border:0;border-radius:12px;font:800 25px/1 var(--h);cursor:pointer;text-align:left}
 .more{padding-right:44px;background:#fff;color:var(--ink);background-image:linear-gradient(45deg,#0000 50%,currentColor 0),linear-gradient(-45deg,#0000 50%,currentColor 0);background-position:right 25px center,right 18px center;background-size:7px 7px;background-repeat:no-repeat}
 .more:hover{background-color:#dfe5e8}.more.on{background-color:var(--red)}
 /* The other games' logos, drawn white, so the tiles are dark on both halves. */
@@ -305,6 +304,6 @@ footer{padding-block:12px 36px;color:var(--ink);font-size:15px;display:grid;grid
  .duo b{font-size:25vw}.duo span{font-size:21px}.marks span:nth-child(even){display:none}.others{grid-template-columns:minmax(0,1fr)}.type-in dd{font-size:34px}.dial{padding:18px 16px}.dpi button{min-width:58px}.dial .key{justify-content:flex-start}.pin{height:60px}
  .pair{grid-template-columns:minmax(0,1fr)}.slot .drop{min-height:220px}.start{grid-template-columns:minmax(0,1fr)}
  .duel tr>:nth-child(2){width:84px}.duel tbody th{font-size:22px}.duel thead th{font-size:28px}.side-score{gap:7px;flex-wrap:wrap}.side-score b{font-size:44px}.all .side-score b{font-size:64px}.duel .badge{height:40px;width:auto}.side-score .tick{width:26px;height:26px;padding:5px}
- .auto,.more{font-size:21px;padding-left:14px}.wall{grid-template-columns:repeat(4,minmax(0,1fr))}.wall button:nth-child(n+13){grid-column:span 2}.wall button{height:66px}
+ .more{font-size:21px;padding-left:14px}.wall{grid-template-columns:repeat(4,minmax(0,1fr))}.wall button:nth-child(n+13){grid-column:span 2}.wall button{height:66px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}

@@ -93,7 +93,7 @@ export function setupFinder(box, { logo, game, weak }) {
   };
 
   function ask() {
-    const all = list(), q = all[step], hint = q.id === 'problem' ? weak() : null, clip = sensGame(game()), had = a[q.id] ?? (q.id === 'game' ? (clip.roblox ? 'roblox' : clip.id) : q.id === 'sub' ? clip.id : null);
+    const all = list(), q = all[step], hint = q.id === 'problem' ? weak() : null, clip = game() ? sensGame(game()) : {}, had = a[q.id] ?? (q.id === 'game' ? (clip.roblox ? 'roblox' : clip.id) : q.id === 'sub' ? clip.id : null);
     $('.step').textContent = `Question ${step + 1} of ${all.length}`;
     $('.back').style.visibility = step ? '' : 'hidden';
     const g = step > 1 ? at(a) : null, form = q.id === 'current' ? numbers(g) : q.id === 'turn' ? RULER(a.cm) : '';

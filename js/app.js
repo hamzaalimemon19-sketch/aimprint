@@ -11,19 +11,15 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const precise = (t) => `${clock(t)}.${Math.floor((t % 1) * 10)}`;
-const store = {
-  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
-};
 
 const video = $('video'), overlay = $('overlay');
 const light = startBackdrop($('world'));
 const WHOLE = { x: 0, y: 0, w: 1, h: 1 };
-const S = { pick: store.get('aimprint.pick', 'auto'), blob: null, url: null, isDemo: false, box: null, rect: WHOLE, aim: { x: 0.5, y: 0.5 }, raw: null, rep: null, edits: {}, added: [], threshold: 0.55, sel: null, run: null };
+const S = { pick: null, need: null, blob: null, url: null, isDemo: false, box: null, rect: WHOLE, aim: { x: 0.5, y: 0.5 }, raw: null, rep: null, edits: {}, added: [], threshold: 0.55, sel: null, run: null };
 
 // The demo clip is a first-person game with hitmarkers and damage numbers, whatever game is picked.
 const DEMO = { name: 'Demo clip', marker: true, numbers: true, view: 'first' };
-const picked = () => (S.isDemo ? DEMO : S.pick === 'auto' ? null : gameById(S.pick));
+const picked = () => (S.isDemo ? DEMO : S.pick ? gameById(S.pick) : null);
 // What the clip itself shows beats the pick.
 const game = () => (S.raw?.game ? gameById(S.raw.game) : picked() ?? gameById('other'));
 
@@ -42,7 +38,6 @@ const WALL = ['rivals-roblox', 'apex', 'marvel-rivals', 'overwatch', 'r6', 'pubg
 const tick = '<svg class="tick" viewBox="0 0 40 40" aria-hidden="true"><path d="M8 21l8 8 16-18"/></svg>';
 $('tiles').innerHTML = GAMES.slice(0, 4).map((g) => `<button type="button" class="card" data-id="${g.id}">${logo(g.id, esc(g.name))}<span>${READS[g.id]}</span>${tick}</button>`).join('');
 $('wall').innerHTML = WALL.map((id) => `<button type="button" data-id="${id}" class="w-${LOGO[id]}">${logo(id, LOGO[id] === 'roblox' ? 'Roblox' : esc(gameById(id).name))}<span>${esc(gameById(id).name)}</span></button>`).join('');
-$('auto').insertAdjacentHTML('beforeend', tick);
 let shown = '';
 function drawGames() {
   const q = $('search').value.trim().toLowerCase();
@@ -54,20 +49,34 @@ function drawGames() {
     return `${head}<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-id="${g.id}"><i>${logo(g.id)}</i>${esc(g.name)}</button>`;
   }).join('') || '<p>No match. Pick “Any other shooter” and it will still work.</p><button type="button" role="radio" aria-checked="false" data-id="other">Any other shooter</button>';
   if (!$('gameList').querySelector('[tabindex="0"]')) $('gameList').querySelector('button')?.setAttribute('tabindex', '0');
-  for (const b of $('pick').querySelectorAll('.card,.wall button,.auto')) b.setAttribute('aria-pressed', b.dataset.id === S.pick);
+  for (const b of $('pick').querySelectorAll('.card,.wall button')) b.setAttribute('aria-pressed', b.dataset.id === S.pick);
   if (S.pick !== shown) light(LOGO[shown = S.pick]);
-  $('rule').textContent = S.isDemo ? '' : S.pick === 'auto' ? 'Your game is worked out from the clip.' : ruleFor(gameById(S.pick));
-  const other = S.pick !== 'auto' && !READS[S.pick] && !WALL.includes(S.pick);
+  $('rule').textContent = S.isDemo ? '' : S.pick ? ruleFor(gameById(S.pick)) : 'Pick your game before you measure.';
+  const other = S.pick && !READS[S.pick] && !WALL.includes(S.pick);
   $('more').textContent = other ? gameById(S.pick).name : 'More games';
-  $('more').classList.toggle('on', other);
+  $('more').classList.toggle('on', !!other);
 }
 function pick(id, focus) {
   S.pick = id;
-  store.set('aimprint.pick', id);
   drawGames();
   const b = $('gameList').querySelector(`[data-id="${id}"]`);
   if (focus) b?.focus();
   if (S.raw && !S.run) redraw();
+}
+/** Nothing is measured until a game is picked. back is the button that was pressed, to return to afterwards. */
+function needGame(back) {
+  if (S.pick) return false;
+  S.need = back;
+  $('need').hidden = false;
+  $('pick').scrollIntoView({ block: 'center' });
+  $('tiles').querySelector('button').focus({ preventScroll: true });
+  return true;
+}
+/** After picking: back to the button they pressed. */
+function afterPick() {
+  const back = S.need;
+  S.need = null; $('need').hidden = true;
+  back?.scrollIntoView({ block: 'center' }); back?.focus({ preventScroll: true });
 }
 function openMenu(open, back) {
   $('menu').hidden = !open;
@@ -77,12 +86,12 @@ function openMenu(open, back) {
 $('more').addEventListener('click', () => openMenu($('menu').hidden));
 $('pick').addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('menu').hidden) openMenu(false, true); });
 addEventListener('pointerdown', (e) => { if (!$('menu').hidden && !e.target.closest('#menu,#more')) openMenu(false); });
-for (const k of ['tiles', 'wall', 'auto']) $(k).addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pick(b.dataset.id === S.pick ? 'auto' : b.dataset.id); });
+for (const k of ['tiles', 'wall']) $(k).addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { pick(b.dataset.id); afterPick(); } });
 // Pointing at a game lights up its logos in the background.
 $('pick').addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') light(LOGO[e.target.closest('[data-id]')?.dataset.id ?? S.pick]); });
 $('pick').addEventListener('pointerleave', () => light(LOGO[S.pick]));
 $('search').addEventListener('input', drawGames);
-$('gameList').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { pick(b.dataset.id); openMenu(false, true); } });
+$('gameList').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { pick(b.dataset.id); openMenu(false, true); afterPick(); } });
 $('gameList').addEventListener('keydown', (e) => {
   const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
   if (!step) return;
@@ -256,7 +265,7 @@ function watch() {
 
 /* ---------- measuring ---------- */
 async function run() {
-  if (S.run || !S.blob || versusBox.busy()) return;
+  if (S.run || !S.blob || versusBox.busy() || (!S.isDemo && needGame($('go')))) return;
   fail('');
   $('ammoLayer').hidden = $('aimLayer').hidden = true;
   $('ammoBtn').textContent = S.box ? 'Ammo number marked. Change it' : AMMO;
@@ -307,7 +316,8 @@ $('cancel').addEventListener('click', () => S.run?.abort());
 
 /* ---------- comparing two clips ---------- */
 const versusBox = setupCompare($('versus'), {
-  game: () => (S.pick === 'auto' ? null : gameById(S.pick)),
+  game: () => (S.pick ? gameById(S.pick) : null),
+  needGame,
   lock(on) {
     if (on && S.run) return false;
     video.pause();
