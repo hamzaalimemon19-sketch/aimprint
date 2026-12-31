@@ -12,6 +12,7 @@ export function makeSignals() {
     let flash = 0;
     for (let y = 34; y < 58; y++) for (let x = 62; x < 104; x++) flash += gray[y * MOTION_W + x];
     const f = { t, dx: 0, dy: 0, ok: false, cut: false, flash: flash / (24 * 42), x: 0 };
+    if (t <= prevT) prev = mask = from = null; // a new clip, or the same one again
     if (prev && t - prevT < 0.2) Object.assign(f, aimMotion(prev, gray));
     // Walking shows best over a thirtieth of a second or so.
     if (!f.ok || !from) from = { g: gray, t, x: 0, y: 0 };
