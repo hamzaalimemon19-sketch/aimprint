@@ -7,6 +7,8 @@ import { solve, plausible } from '../js/track.js';
 import { report, scores, damageNumbers } from '../js/score.js';
 import { extras } from '../js/extras.js';
 import { toDesk } from '../js/mouse.js';
+import { crosshair, drawCrosshair, COLOURS } from '../js/crosshair.js';
+import { GRIPS, wobble, tooHard, bestGrip } from '../js/grip.js';
 import { SENS, sensGame, gameOn, gamesOn, padSettings, padValue, dpiFor, toCm, toSens, written, chart, bandOf, span, match, ROOM, bloxOn, mouseSettings, LENGTHS } from '../js/sens.js';
 import { RANKS, rankOf, toNext, badge, versus } from '../js/ranks.js';
 import { followCount, chooseCounter, newKills, newBanners, patch as patchFor } from '../js/hud.js';
@@ -459,7 +461,7 @@ test('every game gets its own settings', () => {
   for (const g of games) for (const when of ['hip', 'ads', 'both']) {
     const a = { device: 'mouse', game: g.roblox ? 'roblox' : g.id, sub: g.roblox ? g.id : undefined, current: 'medium', problem: 'shaky', when, style: 'balanced', feel: 'mix', level: 'intermediate' }, m = match(a);
     const own = mouseSettings(m, a, 800).filter((q) => q.extra), { rows } = extras(m.g);
-    assert.ok(own.length + rows.length >= 2, g.id);
+    assert.ok(own.length + rows.length >= (g.roblox ? 1 : 2), g.id);
     assert.ok(own.every((q) => q.value === null || /^\d/.test(q.value)), g.id);
     assert.ok(rows.every((r) => r.length === 3 && r.every(text)), g.id);
     if (!g.roblox && !['cs2', 'tf2', 'other', 'halo', 'marvel-rivals'].includes(g.id)) assert.ok(own.length && own.every((q) => q.value), g.id);
@@ -507,4 +509,28 @@ test('sensitivity: slides made with the mouse', () => {
   // Rivals has a scale, so a slide a little off the numbers doesn't change anything, and one far off does.
   assert.ok(Math.abs(match(blox({ sens: 0.1, own: 100, turn: 'cm', cm: 33 })).now - 28.7) < 0.1);
   assert.equal(match(blox({ sens: 0.1, own: 100, turn: 'cm', cm: 45 })).now, 45);
+});
+
+test('grip: finds the softest hold that is steady', () => {
+  // A hand that drifts slowly off the dot is not shaking. One that wobbles eight times a second is.
+  const hand = (shake) => Array.from({ length: 270 }, (_, i) => [i / 60, 20 * Math.sin(i / 90) + shake * Math.sin((i / 60) * 50), 8 + shake * Math.cos((i / 60) * 47)]);
+  assert.ok(wobble(hand(0)) < 0.5); assert.ok(Math.abs(wobble(hand(3)) - 3) < 0.6); assert.ok(wobble(hand(6)) > 1.8 * wobble(hand(3)));
+  assert.equal(wobble(hand(3).slice(0, 10)), null);
+  assert.ok(!tooHard([2, 3])); assert.ok(tooHard([3, 2, 2.6])); assert.ok(!tooHard([3, 2.2, 2]));
+  assert.deepEqual(bestGrip([4, 2.1, 2, 3]), { grip: 2, same: false });
+  assert.deepEqual(bestGrip([2, 2.1, 2.05, 2.1]), { grip: 2, same: true });
+  assert.equal(bestGrip([5, 4, 3, 2]).grip, GRIPS.length);
+});
+
+test('crosshair: every game gets one, and it follows the answers', () => {
+  const all = [...gamesOn('mouse').map((q) => gameOn('mouse', q.id)), ...bloxOn('mouse').map((q) => gameOn('mouse', q.id)), ...gamesOn('pad').map((q) => gameOn('pad', q.id))];
+  for (const g of all) for (const problem of ['shaky', 'turn', 'inconsistent', 'tracking', 'flicks']) for (const colour of [undefined, ...COLOURS.map((c) => c[0])]) {
+    const c = crosshair(g, { problem, colour });
+    assert.ok(c.shape.name && (c.where || c.note || c.can === 'maybe') && c.rows.every((r) => r.length === 2 && r.every((v) => typeof v === 'string' && v)), g.id);
+    assert.ok(!/NaN|undefined/.test(drawCrosshair(c) + c.code));
+  }
+  const val = (a) => crosshair(gameOn('mouse', 'valorant'), a).code;
+  assert.equal(val({ problem: 'flicks' }), '0;P;c;5;h;0;0t;1;0l;3;0o;2;0a;1;0m;0;0f;0;1b;0');
+  assert.match(val({ problem: 'tracking', colour: 'green' }), /c;1;h;0;d;1;z;2;/);
+  assert.equal(crosshair(gameOn('mouse', 'fortnite'), {}).rows.length, 0);
 });

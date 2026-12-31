@@ -2,6 +2,8 @@
 import { ROOM, sensGame, pickOf, gameOn, gamesOn, bloxOn, dpiFor, toCm, toSens, written, chart, bandOf, span, padValue, padText, padSettings, mouseSettings, match, typeOf } from './sens.js';
 import { extras } from './extras.js';
 import { canFollow, toDesk, follow } from './mouse.js';
+import { crosshair, drawCrosshair, COLOURS } from './crosshair.js';
+import { GRIP, gripTest, gripText, meter } from './grip.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const LINK = 'https://hamzaalimemon19-sketch.github.io/aimprint/#sens';
@@ -14,7 +16,7 @@ const FIRST = { fortnite: ['Builder', 'You build and edit in every fight'], over
 const RUSHER = ['Rusher', 'You’re the first one in'], ENTRY = ['Entry fragger', 'You’re the first one through the door'];
 const MOUSE = '<svg viewBox="0 0 60 60" aria-hidden="true"><path d="M30 5c-11 0-17 7-17 17v16c0 10 7 17 17 17s17-7 17-17V22c0-10-6-17-17-17zM30 5v20M13 25h34"/></svg>';
 const STICKS = '<svg viewBox="0 0 80 60" aria-hidden="true"><path d="M22 11h36c9 0 13 6 15 16l4 18c1 7-7 10-12 5l-8-9H23l-8 9c-5 5-13 2-12-5l4-18c2-10 6-16 15-16zM19 24h10M24 19v10M56 19v.1M62 25v.1M50 25v.1"/><circle cx="33" cy="34" r="4"/><circle cx="47" cy="34" r="4"/></svg>';
-const at = (a) => gameOn(a.device, pickOf(a)), mouse = (a) => a.device !== 'pad';
+const at = (a) => gameOn(a.device, pickOf(a)), mouse = (a) => a.device !== 'pad', shaky = (a) => mouse(a) && a.problem === 'shaky';
 // on: when the question is worth asking, from the answers before it.
 const QUESTIONS = [
   { id: 'device', ask: 'What do you play on?', options: () => [['mouse', 'Mouse and keyboard', 'You get a mouse DPI and a sensitivity'], ['pad', 'Controller', 'You get a stick sensitivity and a deadzone']] },
@@ -29,6 +31,7 @@ const QUESTIONS = [
   } },
   { id: 'turn', ask: 'How far does your mouse go to spin all the way round?', on: (a) => mouse(a) && (at(a).roblox || at(a).open ? a.current === 'exact' : !at(a).yaw), options: () => [['card', 'A flick of the wrist'], ['paper', 'A short swipe'], ['sheet', 'Half my mouse pad'], ['board', 'Nearly my whole mouse pad'], ['more', 'More than one swipe'], ['skip', 'I don’t know']] },
   { id: 'problem', ask: 'What’s your biggest problem?', options: () => [['shaky', 'My aim feels shaky'], ['turn', 'I can’t turn around fast enough'], ['inconsistent', 'My aim is inconsistent'], ['tracking', 'I struggle with tracking enemies'], ['flicks', 'I struggle with flick shots']] },
+  { id: 'grip', ask: 'Let’s find the right grip for your hand', on: (a) => shaky(a) && canFollow(), options: () => [['skip', 'Skip this']] },
   { id: 'when', ask: 'When does that happen?', on: (a) => mouse(a) && !!at(a).aim?.some((q) => q.normal || q.same || a.aim?.[q.id]), options: () => [['hip', 'When I’m not aiming down sights'], ['ads', 'When I aim down sights or scope in'], ['both', 'Both']] },
   { id: 'style', ask: 'What’s your playstyle?', options: (a) => [['aggressive', 'Aggressive', 'You go looking for fights'], ['defensive', 'Defensive', 'You hold a spot and wait'], ['balanced', 'Balanced', 'A bit of both'], ['sniper', 'Sniper or precision', 'You pick people off from far away'], ['entry', ...(FIRST[a.game] ?? (['cs2', 'valorant', 'r6', 'bloxstrike', 'counter-blox', 'operation-one', 'one-tap'].includes(pickOf(a)) ? ENTRY : RUSHER))]] },
   { id: 'feel', ask: 'How do you prefer your aim?', options: () => [['smooth', 'Smooth and controlled'], ['fast', 'Fast and responsive'], ['precise', 'Precise and stable'], ['mix', 'A mix of everything']] },
@@ -106,11 +109,11 @@ export function setupFinder(box, { logo, game, weak }) {
     const all = list(), q = all[step], hint = q.id === 'problem' ? weak() : null, clip = game() ? sensGame(game()) : {}, had = a[q.id] ?? (q.id === 'game' ? (clip.roblox ? 'roblox' : clip.id) : q.id === 'sub' ? clip.id : null);
     $('.step').textContent = `Question ${step + 1} of ${all.length}`;
     $('.back').style.visibility = step ? '' : 'hidden';
-    const g = step > 1 ? at(a) : null, form = q.id === 'current' ? numbers(g) : q.id === 'turn' && canFollow() ? SPIN(!a.dpi) : '';
-    $('.q').innerHTML = `<h3 tabindex="-1">${q.ask}</h3>${form ? `${form}<p class="or">${q.id === 'turn' ? 'Can’t do it right now? Pick the closest.' : 'Don’t know them? Pick the closest.'}</p>` : ''}<div class="options ${q.id}">${q.options(a).map(([id, name, note]) => `<button type="button" data-id="${id}" aria-pressed="${id === had}">${q.id === 'game' && id !== 'other' ? `${logo(id === 'roblox' ? 'arsenal' : id, esc(name))}${['destiny-2', 'tf2', 'krunker'].includes(id) ? `<small aria-hidden="true">${esc(name)}</small>` : ''}` : `<span>${esc(name)}${note ? `<small>${esc(note)}</small>` : ''}${id === hint ? '<small class="seen">Your last clip shows this</small>' : ''}</span>${q.id === 'device' ? (id === 'pad' ? STICKS : MOUSE) : ''}`}</button>`).join('')}</div>`;
+    const g = step > 1 ? at(a) : null, form = q.id === 'current' ? numbers(g) : q.id === 'turn' && canFollow() ? SPIN(!a.dpi) : q.id === 'grip' ? GRIP : '';
+    $('.q').innerHTML = `<h3 tabindex="-1">${q.ask}</h3>${form ? `${form}${q.id === 'grip' ? '' : `<p class="or">${q.id === 'turn' ? 'Can’t do it right now? Pick the closest.' : 'Don’t know them? Pick the closest.'}</p>`}` : ''}<div class="options ${q.id}">${q.options(a).map(([id, name, note]) => `<button type="button" data-id="${id}" aria-pressed="${id === had}">${q.id === 'game' && id !== 'other' ? `${logo(id === 'roblox' ? 'arsenal' : id, esc(name))}${['destiny-2', 'tf2', 'krunker'].includes(id) ? `<small aria-hidden="true">${esc(name)}</small>` : ''}` : `<span>${esc(name)}${note ? `<small>${esc(note)}</small>` : ''}${id === hint ? '<small class="seen">Your last clip shows this</small>' : ''}</span>${q.id === 'device' ? (id === 'pad' ? STICKS : MOUSE) : ''}`}</button>`).join('')}</div>`;
     if (q.quick) $('.q').insertAdjacentHTML('beforeend', '<button type="button" class="quiet enough">Skip the rest and show my result</button>');
     $('.q h3').focus({ preventScroll: true });
-    if ($('.spin')) spinTest($('.spin'));
+    if (q.id === 'grip') gripTest($('.grip'), (n) => answer('grip', n)); else if ($('.spin')) spinTest($('.spin'));
     // Questions differ in height, so keep the top of the new one on screen.
     const { top } = quiz.getBoundingClientRect();
     if (step && (top < 0 || top > innerHeight * 0.35)) quiz.scrollIntoView();
@@ -207,6 +210,8 @@ export function setupFinder(box, { logo, game, weak }) {
       <h2 tabindex="-1">${open ? 'Your settings' : `Your ${esc(g.name)} settings`}</h2>
       <div class="duo${pad ? ' sticks' : ''}">${pad ? mine.slice(0, 2).map(([name, v]) => `<div><span>${esc(short(name))}</span><b>${v}</b></div>`).join('') : `<div><span>Mouse DPI</span><b class="big-dpi"></b></div><div><span>${g.yaw ? esc(main) : 'Mouse for a full turn'}</span><b class="number"></b></div>`}</div>
       <section class="inside"></section>
+      <section class="inside cross"></section>
+      ${shaky(a) && a.grip > 0 ? `<section class="inside hold"><h3>Your grip</h3><p class="grip-name">${gripText(a.grip)}</p>${meter(a.grip)}<p>Hold your mouse like this and your hand shakes least. If your hand starts to hurt or get tired, loosen it.</p></section>` : ''}
       <p class="name">${type.name}</p>
       <p class="say">${type.text}</p>${change ? `<p class="say">${change}</p>` : ''}
       <div class="dial">
@@ -252,6 +257,17 @@ export function setupFinder(box, { logo, game, weak }) {
       $('.others').innerHTML = gamesOn(a.device).filter((q) => q.id !== 'other' && q.id !== g.id && !q.def && !(g.roblox && q.id === 'roblox')).map((q) => `<div><dt>${esc(q.name)}</dt><dd>${written(q, dpi, m.cm)}</dd></div>`).join('');
       for (const b of result.querySelectorAll('[data-dpi]')) b.setAttribute('aria-pressed', +b.dataset.dpi === dpi);
     };
+    const cross = () => {
+      const c = crosshair(g, a), name = open ? 'your game' : esc(g.name);
+      $('.cross').innerHTML = `<h3>Your crosshair</h3><div class="aimed"><div>${drawCrosshair(c)}<div class="tints" role="group" aria-label="Crosshair colour">${COLOURS.map(([id, label, hex]) => `<button type="button" data-tint="${id}" aria-pressed="${id === c.colour[0]}" aria-label="${label}" title="${label}"><i style="background:${hex}"></i></button>`).join('')}</div></div>
+        <div><h4>${c.shape.name}</h4><p>${c.shape.why}</p><p>${c.note ? `${esc(c.note)} ` : ''}${c.can === 'colour' ? `In ${name} you can only change the colour. Find it in ${esc(c.where)}.` : c.can === 'none' ? 'Use this one in games that let you make your own.' : c.where ? `Make it in ${esc(c.where)}.` : `Make it in the settings of ${name}, if it has a crosshair menu.`}${c.can === 'none' ? '' : ' Pick a colour that isn’t on your map.'}</p>
+        ${c.rows.length ? `<dl class="also">${c.rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}${c.code ? `<p class="code"><code>${c.code}</code><button type="button" class="quiet paste">Copy code</button></p><p>Or paste this code: Settings, Crosshair, then the import button.</p>` : ''}</div></div>`;
+    };
+    $('.cross').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-tint]');
+      if (b) { a.colour = b.dataset.tint; save(a); cross(); $(`[data-tint=${a.colour}]`).focus({ preventScroll: true }); return; }
+      if (e.target.closest('.paste')) { try { await navigator.clipboard.writeText($('.cross code').textContent); e.target.textContent = 'Copied'; } catch { getSelection().selectAllChildren($('.cross code')); } }
+    });
     const field = $('.speeds input');
     $('.speeds')?.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { dpi = +b.dataset.dpi; field.value = dpi; fill(); } });
     field?.addEventListener('input', () => { const v = +field.value; if (v >= 100 && v <= 36000) { dpi = v; fill(); } });
@@ -282,7 +298,7 @@ export function setupFinder(box, { logo, game, weak }) {
       const text = pad ? `My ${g.id === 'other' ? '' : `${g.name} `}controller settings: ${mine.map(([k, v]) => `${k} ${v}`).join(', ')}. I’m a ${type.name}. Find yours: ${LINK}` : `My ${open ? '' : `${g.name} `}settings: ${mouseSettings(m, a, dpi).filter((q) => q.value).map((q) => `${q.name} ${q.value}`).join(', ')} (${turn} cm for a full turn). I’m a ${type.name}. Find yours: ${LINK}`;
       try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; } catch { e.target.textContent = text; }
     });
-    fill(); if (!pad) spin(slide ? +slide.value : m.cm / 4); if (trial) $('.turned').textContent = ''; show('result');
+    fill(); cross(); if (!pad) spin(slide ? +slide.value : m.cm / 4); if (trial) $('.turned').textContent = ''; show('result');
     if (!stay) { box.scrollIntoView(); result.querySelector('h2').focus({ preventScroll: true }); }
     // The marker travels from what they play on now to their match.
     requestAnimationFrame(() => requestAnimationFrame(() => { const p = $('.match .me'); if (p) p.style.left = `${place(g, m.cm)}%`; }));
