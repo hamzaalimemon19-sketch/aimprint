@@ -3,6 +3,10 @@ import { ROOM, sensGame, pickOf, gameOn, gamesOn, bloxOn, dpiFor, toCm, toSens, 
 import { extras } from './extras.js';
 import { canFollow, toDesk, follow } from './mouse.js';
 import { crosshair, drawCrosshair, smallCrosshair, COLOURS } from './crosshair.js';
+import { slotHtml, makeSlot } from './slot.js';
+import { readAim } from './clip.js';
+import { report } from './score.js';
+import { GAMES } from './games.js';
 import { GRIP, TICK, gripTest, gripText, meter } from './grip.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -22,6 +26,7 @@ const QUESTIONS = [
   { id: 'device', ask: 'What do you play on?', options: () => [['mouse', 'Mouse and keyboard', 'You get a mouse DPI and a sensitivity'], ['pad', 'Controller', 'You get a stick sensitivity and a deadzone']] },
   { id: 'game', ask: 'Which game is it for?', options: (a) => gamesOn(a.device).map((g) => [g.id, g.name]) },
   { id: 'sub', ask: 'Which Roblox game?', on: (a) => a.game === 'roblox', options: (a) => bloxOn(a.device).map((g) => [g.id, g.name]) },
+  { id: 'clip', ask: 'Do you have a clip of you playing?', options: () => [['skip', 'I don’t have a clip', 'You answer a few more questions instead']] },
   { id: 'current', ask: 'What are your settings now?', on: (a) => !mouse(a) || !!at(a).yaw || !!at(a).open, options: (a) => {
     const g = at(a), rows = chart(g), high = { ...rows[3], to: 0 }, byTurn = !g.yaw || !!g.own;
     const words = { vlow: 'Far below the default', low: 'Below the default', medium: 'Around the default', high: 'Above the default' };
@@ -32,7 +37,7 @@ const QUESTIONS = [
   { id: 'turn', ask: 'How far does your mouse go to spin all the way round?', on: (a) => mouse(a) && (at(a).roblox || at(a).open ? a.current === 'exact' : !at(a).yaw), options: () => [['card', 'A flick of the wrist'], ['paper', 'A short swipe'], ['sheet', 'Half my mouse pad'], ['board', 'Nearly my whole mouse pad'], ['more', 'More than one swipe'], ['skip', 'I don’t know']] },
   { id: 'problem', ask: 'What’s your biggest problem?', options: (a) => [['shaky', 'My aim feels shaky', mouse(a) && canFollow() ? 'My hand shakes. Next we find the right grip for you' : 'My hands shake'], ['turn', 'I can’t turn around fast enough'], ['inconsistent', 'My aim is inconsistent'], ['tracking', 'I struggle with tracking enemies'], ['flicks', 'I struggle with flick shots']] },
   { id: 'grip', ask: 'Let’s find the right grip for your hand', on: (a) => shaky(a) && canFollow(), options: () => [['skip', 'Skip this']] },
-  { id: 'when', ask: 'When does that happen?', on: (a) => mouse(a) && !!at(a).aim?.some((q) => q.normal || q.same || a.aim?.[q.id]), options: () => [['hip', 'When I’m not aiming down sights'], ['ads', 'When I aim down sights or scope in'], ['both', 'Both']] },
+  { id: 'when', ask: (a) => (a.told?.includes('problem') ? 'When does your aim go wrong most?' : 'When does that happen?'), on: (a) => mouse(a) && !!at(a).aim?.some((q) => q.normal || q.same || a.aim?.[q.id]), options: () => [['hip', 'When I’m not aiming down sights'], ['ads', 'When I aim down sights or scope in'], ['both', 'Both']] },
   { id: 'style', ask: 'What’s your playstyle?', options: (a) => [['aggressive', 'Aggressive', 'You go looking for fights'], ['defensive', 'Defensive', 'You hold a spot and wait'], ['balanced', 'Balanced', 'A bit of both'], ['sniper', 'Sniper or precision', 'You pick people off from far away'], ['entry', ...(FIRST[a.game] ?? (['cs2', 'valorant', 'r6', 'bloxstrike', 'counter-blox', 'operation-one', 'one-tap'].includes(pickOf(a)) ? ENTRY : RUSHER))]] },
   { id: 'feel', ask: 'How do you prefer your aim?', options: () => [['smooth', 'Smooth and controlled'], ['fast', 'Fast and responsive'], ['precise', 'Precise and stable'], ['mix', 'A mix of everything']] },
   { id: 'drift', on: (a) => !mouse(a), ask: 'Does your aim move when you let go of the stick?', options: () => [['none', 'No, it stays still'], ['little', 'A little'], ['lots', 'Yes, a lot'], ['unsure', 'I don’t know', 'You can test it at the end']] },
@@ -87,33 +92,38 @@ function stickTest(box, g) {
 
 /**
  * logo(id) draws a game's logo, game() gives the game picked on the page or null, and
- * weak() gives the problem the last measured clip showed ('shaky', 'tracking', ...) or null.
+ * weak() gives the problem the last measured clip showed ('shaky', 'tracking', ...) or null,
+ * last() gives { game, raw, rep } of that clip or null, and lock(true) is called while a clip is measured here; it returns false if
+ * something else is already running.
  */
-export function setupFinder(box, { logo, game, weak }) {
+export function setupFinder(box, { logo, game, weak, last, lock }) {
   const $ = (q) => box.querySelector(q), start = $('.begin'), quiz = $('.quiz'), result = $('.match'), again = $('.last');
-  let a = {}, step = 0;
-  const list = () => QUESTIONS.filter((q, i) => !q.on || (i > 1 && a.game && q.on(a)));
+  let a = {}, step = 0, ctl = null;
+  // What a clip already answered isn't asked again.
+  const list = () => QUESTIONS.filter((q, i) => (!q.on || (i > 1 && a.game && q.on(a))) && !a.told?.includes(q.id));
 
   const show = (which) => { start.hidden = which !== 'start'; quiz.hidden = which !== 'quiz'; result.hidden = which !== 'result'; again.hidden = !saved(); };
   const begin = () => {
     a = {}; step = 0;
     quiz.innerHTML = `<div class="top"><button type="button" class="quiet back">Back</button><p class="step"></p><button type="button" class="quiet leave">Close</button></div>
       <div class="q"></div>${scale('<b class="pin me" aria-hidden="true"></b>')}`;
-    $('.back').addEventListener('click', () => { step--; ask(); });
-    $('.leave').addEventListener('click', () => { show('start'); $('.begin .go').focus(); });
+    $('.back').addEventListener('click', () => { ctl?.abort(); step--; ask(); });
+    $('.leave').addEventListener('click', () => { ctl?.abort(); show('start'); $('.begin .go').focus(); });
     show('quiz'); ask();
     box.scrollIntoView();
   };
 
+  let reel = null, kept = null; // kept: the last clip measured here, so Back doesn't lose it
   function ask() {
+    reel?.free(); reel = null;
     const all = list(), q = all[step], hint = q.id === 'problem' ? weak() : null, clip = game() ? sensGame(game()) : {}, had = a[q.id] ?? (q.id === 'game' ? (clip.roblox ? 'roblox' : clip.id) : q.id === 'sub' ? clip.id : null);
     $('.step').textContent = `Question ${step + 1} of ${all.length}`;
     $('.back').style.visibility = step ? '' : 'hidden';
-    const g = step > 1 ? at(a) : null, form = q.id === 'current' ? numbers(g) : q.id === 'turn' && canFollow() ? SPIN(!a.dpi) : q.id === 'grip' ? GRIP(g.id, /other/.test(g.id) ? 'your game' : esc(g.name)) : '';
-    $('.q').innerHTML = `<h3 tabindex="-1">${q.ask}</h3>${form ? `${form}${q.id === 'grip' ? '' : `<p class="or">${q.id === 'turn' ? 'Can’t do it right now? Pick the closest.' : 'Don’t know them? Pick the closest.'}</p>`}` : ''}<div class="options ${q.id}">${q.options(a).map(([id, name, note]) => `<button type="button" data-id="${id}" aria-pressed="${id === had}">${q.id === 'game' && id !== 'other' ? `${logo(id === 'roblox' ? 'arsenal' : id, esc(name))}${['destiny-2', 'tf2', 'krunker'].includes(id) ? `<small aria-hidden="true">${esc(name)}</small>` : ''}` : `<span>${esc(name)}${note ? `<small>${esc(note)}</small>` : ''}${id === hint ? '<small class="seen">Your last clip shows this</small>' : ''}</span>${q.id === 'device' ? (id === 'pad' ? STICKS : MOUSE) : ''}`}</button>`).join('')}</div>`;
+    const g = step > 1 ? at(a) : null, form = q.id === 'current' ? numbers(g) : q.id === 'turn' && canFollow() ? SPIN(!a.dpi) : q.id === 'grip' ? GRIP(g.id, /other/.test(g.id) ? 'your game' : esc(g.name)) : q.id === 'clip' ? CLIP() : '';
+    $('.q').innerHTML = `<h3 tabindex="-1">${typeof q.ask === 'function' ? q.ask(a) : q.ask}</h3>${form ? `${form}${q.id === 'grip' || q.id === 'clip' ? '' : `<p class="or">${q.id === 'turn' ? 'Can’t do it right now? Pick the closest.' : 'Don’t know them? Pick the closest.'}</p>`}` : ''}<div class="options ${q.id}">${q.options(a).map(([id, name, note]) => `<button type="button" data-id="${id}" aria-pressed="${id === had}">${q.id === 'game' && id !== 'other' ? `${logo(id === 'roblox' ? 'arsenal' : id, esc(name))}${['destiny-2', 'tf2', 'krunker'].includes(id) ? `<small aria-hidden="true">${esc(name)}</small>` : ''}` : `<span>${esc(name)}${note ? `<small>${esc(note)}</small>` : ''}${id === hint ? '<small class="seen">Your last clip shows this</small>' : ''}</span>${q.id === 'device' ? (id === 'pad' ? STICKS : MOUSE) : ''}`}</button>`).join('')}</div>`;
     if (q.quick) $('.q').insertAdjacentHTML('beforeend', '<button type="button" class="quiet enough">Skip the rest and show my result</button>');
     $('.q h3').focus({ preventScroll: true });
-    if (q.id === 'grip') gripTest($('.grip'), g.id, (n) => answer('grip', n)); else if ($('.spin')) spinTest($('.spin'));
+    if (q.id === 'clip') clipTest($('.reel')); else if (q.id === 'grip') gripTest($('.grip'), g.id, (n) => answer('grip', n)); else if ($('.spin')) spinTest($('.spin'));
     // Questions differ in height, so keep the top of the new one on screen.
     const { top } = quiz.getBoundingClientRect();
     if (step && (top < 0 || top > innerHeight * 0.35)) quiz.scrollIntoView();
@@ -127,6 +137,8 @@ export function setupFinder(box, { logo, game, weak }) {
     const drop = (...keys) => { for (const k of keys) delete a[k]; };
     if (id === 'device' && a.device !== value) a = {};
     if (id === 'game' && a.game !== value) drop('sub');
+    // A clip is of one game, so another game starts without it.
+    if ((id === 'clip' && value === 'skip') || (['game', 'sub'].includes(id) && a[id] !== value)) drop(...(a.told ?? []), 'told', 'saw', 'clip');
     if (['game', 'sub'].includes(id) && a[id] !== value) drop('current', 'dpi', 'sens', 'own', 'aim', 'turn', 'cm', 'when', 'others');
     if (id === 'current' && value !== 'exact') drop('turn', 'cm', 'others');
     a[id] = value;
@@ -141,6 +153,52 @@ export function setupFinder(box, { logo, game, weak }) {
     const field = (id, name, hint, value, free) => `<label><span>${esc(name)}${free ? ' <small>optional</small>' : ''}</span><input name="${id}" inputmode="decimal" autocomplete="off" placeholder="${hint ?? ''}" value="${value ?? ''}"></label>`;
     return `<form class="exact" novalidate>${g.pad ? field('sens', g.set[0][0], g.look, a.sens) : field('dpi', 'Mouse DPI', dpiFor(g), a.dpi) + field('sens', g.roblox ? 'Roblox camera sensitivity' : g.open ? g.set[0] : `${g.name} sensitivity`, g.yaw ? toSens(g, dpiFor(g), g.mid).toFixed(g.dp) : '', a.sens)
       + (g.own ? field('own', g.own.name, g.own.one, a.own, g.own.maybe) : '') + (g.aim ?? []).map((q) => field(q.id, q.name, q.normal, a.aim?.[q.id], true)).join('')}<button class="btn">Use ${g.pad ? 'this' : 'these'}</button><p class="err" role="alert" hidden></p></form>`;
+  }
+  /** A clip of the player: it's measured here, and what it shows answers the questions about their aim. */
+  const CLIP = () => `<div class="reel"><p>Drop it in and the site watches how you aim, so the result goes by what really happens. Up to a minute of it is checked, so start at a part with a few fights. Your clip never leaves your device.</p>
+    ${last()?.game === pickOf(a) ? '<button type="button" class="btn same-clip">Use the clip I measured above</button>' : ''}
+    ${slotHtml('s', 'Your clip', 'Drop your clip here')}
+    <button type="button" class="btn check" hidden>Check my aim</button>
+    <div class="live" hidden><b class="stage-now" role="status">Getting ready</b><span class="bar"><i></i></span><span class="now"></span><button type="button" class="quiet stop">Stop</button></div>
+    <p class="err fault" role="alert" hidden></p><div class="shows" tabindex="-1" hidden></div></div>`;
+  const ASKS = { problem: 'Biggest problem', flick: 'Your flicks', follow: 'Moving enemies', guns: 'Your fights' };
+  const RANGE = { close: 'Up close', rifle: 'In between', far: 'Far away', all: 'All of these' };
+  function clipTest(el) {
+    const q = (x) => el.querySelector(x), check = q('.check'), live = q('.live'), shows = q('.shows'), fault = (m) => { q('.fault').textContent = m; q('.fault').hidden = !m; };
+    const slot = makeSlot(q('.slot'), { busy: () => !!ctl, changed() { check.hidden = !slot?.rect; shows.hidden = true; fault(''); } });
+    reel = slot;
+    const pick = () => GAMES.find((g) => g.id === pickOf(a)) ?? GAMES.find((g) => g.id === 'other');
+    const found = (raw, rep) => {
+      const r = readAim(raw.frames, rep), got = Object.keys(ASKS).filter((id) => r[id]), left = got.length < 4, now = (id) => (a.told?.includes(id) ? a[id] : r[id].id);
+      const choice = (id) => `<select data-ask="${id}" aria-label="${ASKS[id]}">${QUESTIONS.find((x) => x.id === id).options(a).filter(([v]) => v !== 'unsure').map(([v, name]) => `<option value="${v}"${v === now(id) ? ' selected' : ''}>${esc(id === 'guns' ? RANGE[v] : name)}</option>`).join('')}</select>`;
+      shows.innerHTML = got.length ? `<h4>This is what your clip shows</h4><ul>${got.map((id) => `<li><div><b>${ASKS[id]}</b><span>${esc(r[id].text)}</span></div>${choice(id)}</li>`).join('')}</ul><p>Is something wrong? Change it here.${left ? ' The clip didn’t show enough to tell the rest, so you’ll be asked about that.' : ''}</p><button type="button" class="btn use">Use this</button>`
+        : '<h4>This clip doesn’t show enough</h4><p>The site needs to see a few flicks, or enemies running past while you aim at them. Try a longer part with more fights, or answer the questions yourself.</p><button type="button" class="btn use">Answer the questions</button>';
+      shows.hidden = false; check.hidden = true;
+      q('.use').addEventListener('click', () => {
+        if (!got.length) return answer('clip', 'skip');
+        for (const k of a.told ?? []) delete a[k];
+        a.told = got; a.saw = {};
+        for (const id of got) { const v = q(`[data-ask=${id}]`).value; a[id] = v; if (v === r[id].id) a.saw[id] = r[id].text; }
+        answer('clip', 'seen');
+      });
+      shows.scrollIntoView({ block: 'nearest' }); shows.focus({ preventScroll: true });
+    };
+    q('.same-clip')?.addEventListener('click', () => { kept = last(); found(kept.raw, kept.rep); });
+    q('.stop').addEventListener('click', () => ctl?.abort());
+    check.addEventListener('click', async () => {
+      if (ctl || !slot.rect) return;
+      if (!lock(true)) return fault('Another clip is being measured right now. Wait until it’s done.');
+      const mine = ctl = new AbortController(), part = (d) => { q('.live i').style.transform = `scaleX(${d})`; q('.live .now').textContent = `${Math.round(d * 100)}%`; };
+      fault(''); shows.hidden = true; check.hidden = true; live.hidden = false; q('.slot').inert = true; part(0);
+      let raw = null;
+      try { raw = await slot.read(pick(), 60, mine.signal, { onStage(text) { q('.stage-now').textContent = text; }, part }); }
+      catch (e) { if (e.name !== 'AbortError') { console.error(e); fault('Something went wrong while reading this clip. Try another part of it, or save it as MP4 and try again.'); } }
+      finally { if (ctl === mine) ctl = null; lock(false); live.hidden = true; q('.slot').inert = false; check.hidden = false; }
+      if (!raw || !el.isConnected) return;
+      kept = { game: pickOf(a), raw, rep: report(raw, { game: slot.game }) };
+      found(raw, kept.rep);
+    });
+    if (a.clip === 'seen' && kept?.game === pickOf(a)) found(kept.raw, kept.rep);
   }
   /** The player makes the slide that spins them round in their game, three times, and the mouse tells how far that is. */
   const SPIN = (askDpi) => `<div class="spin"><p>Go into your game and spin all the way round once, to feel how far your mouse goes. Then make the same slide here, three times.</p>
@@ -210,6 +268,7 @@ export function setupFinder(box, { logo, game, weak }) {
       <h2 tabindex="-1">${open ? 'Your settings' : `Your ${esc(g.name)} settings`}</h2>
       <div class="duo${pad ? ' sticks' : ''}">${pad ? mine.slice(0, 2).map(([name, v]) => `<div><span>${esc(short(name))}</span><b>${v}</b></div>`).join('') : `<div><span>Mouse DPI</span><b class="big-dpi"></b></div><div><span>${g.yaw ? esc(main) : 'Mouse for a full turn'}</span><b class="number"></b></div>`}</div>
       <section class="inside"></section>
+      ${Object.keys(a.saw ?? {}).length ? `<section class="inside saw"><h3>What your clip showed</h3><ul>${Object.values(a.saw).filter((t, i, all) => all.indexOf(t) === i).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></section>` : ''}
       <section class="inside cross"></section>
       ${shaky(a) && a.grip > 0 ? `<section class="inside hold"><h3>Your grip</h3>${TICK}<p class="grip-name">${gripText(a.grip)}</p>${meter(a.grip)}<p>Hold your mouse like this and your hand shakes least. If your hand starts to hurt or get tired, loosen it.</p></section>` : ''}
       <p class="name">${type.name}</p>
@@ -316,4 +375,5 @@ export function setupFinder(box, { logo, game, weak }) {
   $('.begin .go').addEventListener('click', begin);
   again.addEventListener('click', () => { a = saved(); reveal(); });
   show('start');
+  return { busy: () => !!ctl };
 }

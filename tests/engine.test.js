@@ -7,6 +7,7 @@ import { solve, plausible } from '../js/track.js';
 import { report, scores, damageNumbers } from '../js/score.js';
 import { extras } from '../js/extras.js';
 import { toDesk } from '../js/mouse.js';
+import { readAim, flicksAt, followsAt } from '../js/clip.js';
 import { crosshair, drawCrosshair, COLOURS } from '../js/crosshair.js';
 import { GRIP, paceOf, GRIPS, wobble, tooHard, bestGrip } from '../js/grip.js';
 import { SENS, sensGame, gameOn, gamesOn, padSettings, padValue, dpiFor, toCm, toSens, written, chart, bandOf, span, match, ROOM, bloxOn, mouseSettings, LENGTHS } from '../js/sens.js';
@@ -542,4 +543,38 @@ test('crosshair: every game gets one, and it follows the answers', () => {
   const mr = (shape) => crosshair(gameOn('mouse', 'marvel-rivals'), { shape });
   assert.ok(mr('dot').code && mr('dot').steps); assert.equal(mr('thin').code, null); assert.equal(mr('thin').steps, null);
   for (const g of all) for (const a of [{ problem: 'flicks' }, { guns: 'close' }, { guns: 'far' }, { follow: 'behind' }, {}]) { const c = crosshair(g, a); assert.ok(c.list.some((q) => q.id === c.best), g.id); }
+});
+
+const look = (f) => ({ ...f, looked: true, dets: [f.target] });
+// A pretend player: every second an enemy stands 0.3 to one side, and the turn towards them ends at land (1 is right on them).
+const flicker = (lands) => lands.flatMap((land, n) => { const way = n % 2 ? -1 : 1; let left = 0.3 * way; return Array.from({ length: 30 }, (_, i) => { const dx = i >= 10 && i < 14 ? (0.3 * way * land) / 4 : 0; left -= dx; return look({ t: n + i / 30, ok: true, dx, dy: 0, target: { id: n, x: left, y: 0, w: 0.06, h: 0.15 } }); }); });
+// Enemies run to the right at 0.4 a second and the crosshair keeps up, off by lag all the time.
+const runner = (lag) => [0, 1, 2, 3].flatMap((n) => Array.from({ length: 30 }, (_, i) => look({ t: n * 2 + i / 30, ok: true, dx: 0.4 / 30, dy: 0, target: { id: n, x: lag, y: 0, w: 0.06, h: 0.15 } })));
+const nothing = { metrics: [], shots: [] };
+
+test('clip: tells which way flicks and following go wrong', () => {
+  const flick = (...lands) => readAim(flicker(lands), nothing).flick;
+  assert.deepEqual(flicksAt(flicker([1, 1.4, 0.6])).map((q) => q.end), ['good', 'past', 'short']);
+  assert.equal(flick(1.4, 1.3, 1.5, 1, 1.4).id, 'past'); assert.match(flick(1.4, 1.3, 1.5, 1, 1.4).text, /went past the enemy on 4 of 5/);
+  assert.equal(flick(0.6, 0.7, 1, 0.6, 1).id, 'short'); assert.equal(flick(1, 1, 1, 1, 1.4).id, 'good');
+  assert.deepEqual(flicksAt(flicker([2.5, 0.3])), []); // meant for something else
+  assert.deepEqual(flicksAt(flicker([1.4, 1.4]).map((f) => ({ ...f, dets: [] }))), []); // the enemy's place was only worked out
+  const late = (land) => flicker([land]).map((f, i) => (i < 12 ? { ...f, target: null, dets: [] } : i > 16 ? look({ ...f, target: { ...f.target, x: 0 } }) : f)); // comes into view during the turn
+  assert.deepEqual([flicksAt(late(1.4))[0].end, flicksAt(late(0.6))[0].end], ['past', 'short']);
+  assert.equal(flick(1.4, 1.4), null); assert.equal(flick(1.4, 0.6, 1.4, 0.6, 1.4, 0.6), null); // too few, or both ways
+  const follow = (lag) => readAim(runner(lag), nothing).follow?.id;
+  assert.equal(followsAt(runner(0)).length > 60, true);
+  assert.equal(follow(0.06), 'behind'); assert.equal(follow(-0.06), 'ahead'); assert.equal(follow(0.01), 'good');
+  assert.equal(readAim(runner(0.06).slice(0, 30), nothing).follow, null);
+  assert.equal(readAim(runner(0.06), nothing).problem.id, 'tracking'); assert.equal(readAim(flicker([1.4, 1.4, 1.4, 1.4]), nothing).problem.id, 'flicks');
+  assert.deepEqual(Object.values(readAim([{ t: 0, ok: false, dx: 0, dy: 0 }], nothing)).slice(0, 4), [null, null, null, null]);
+});
+
+test('sensitivity: what a clip shows moves the result the right way', () => {
+  const at = (more) => match(blox({ game: 'valorant', sub: undefined, own: undefined, sens: 0.3, problem: 'flicks', ...more }));
+  const past = at({ flick: 'past', saw: { flick: 'You went past the enemy on 6 of 9 flicks.' } }), short = at({ flick: 'short', saw: { flick: 'x' } });
+  assert.ok(past.cm > past.now && short.cm < short.now);
+  assert.ok(past.cm >= at({ flick: 'past' }).cm);
+  const said = past.reasons.find((q) => /6 of 9/.test(q.text)); assert.equal(said.way, 'Slower');
+  assert.ok(!past.reasons.some((q) => /both ends/.test(q.text)));
 });

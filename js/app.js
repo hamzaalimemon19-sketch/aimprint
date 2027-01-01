@@ -265,7 +265,7 @@ function watch() {
 
 /* ---------- measuring ---------- */
 async function run() {
-  if (S.run || !S.blob || versusBox.busy() || (!S.isDemo && needGame($('go')))) return;
+  if (S.run || !S.blob || versusBox.busy() || finderBox.busy() || (!S.isDemo && needGame($('go')))) return;
   fail('');
   $('ammoLayer').hidden = $('aimLayer').hidden = true;
   $('ammoBtn').textContent = S.box ? 'Ammo number marked. Change it' : AMMO;
@@ -315,21 +315,21 @@ $('go').addEventListener('click', run);
 $('cancel').addEventListener('click', () => S.run?.abort());
 
 /* ---------- comparing two clips ---------- */
-const versusBox = setupCompare($('versus'), {
-  game: () => (S.pick ? gameById(S.pick) : null),
-  needGame,
-  lock(on) {
-    if (on && S.run) return false;
-    video.pause();
-    document.body.classList.toggle('busy', on);
-    $('tool').inert = on;
-    return true;
-  },
-});
+/** Only one clip is measured at a time. from is the part of the page that wants to start, which stays usable. */
+const lockFrom = (from) => (on) => {
+  if (on && (S.run || versusBox.busy() || finderBox.busy())) return false;
+  video.pause();
+  document.body.classList.toggle('busy', on);
+  for (const id of ['tool', 'versus', 'sens']) if (id !== from) $(id).inert = on;
+  return true;
+};
+const versusBox = setupCompare($('versus'), { game: () => (S.pick ? gameById(S.pick) : null), needGame, lock: lockFrom('versus') });
 
 /* ---------- finding a sensitivity ---------- */
-setupFinder($('sens'), {
+const finderBox = setupFinder($('sens'), {
   logo,
+  lock: lockFrom('sens'),
+  last: () => (S.rep && !S.isDemo ? { game: S.raw.game === 'warzone' || S.pick === 'warzone' ? 'cod' : S.raw.game ?? S.pick, raw: S.raw, rep: S.rep } : null),
   game: () => { const id = S.raw?.game ?? S.pick; return id === 'warzone' ? 'cod' : id; },
   // The weakest thing the last clip showed, if it was weak at all.
   weak() {

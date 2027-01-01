@@ -1,20 +1,10 @@
 // Compare two clips: measures both, one after the other, and shows which one did better.
-import { analyze, loadDetector, openVideo } from './analyze.js';
+import { makeSlot, slotHtml } from './slot.js';
 import { report, scores } from './score.js';
 import { gameById } from './games.js';
 import { rankOf, badge, versus } from './ranks.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-const ARROW = '<svg class="sight" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 88V14M20 44l30-30 30 30"/></svg>';
-
-const slotHtml = (n) => `<div class="slot" data-n="${n}">
-  <label class="drop"><input type="file" accept="video/*,.mp4,.mov,.webm,.mkv">${ARROW}<strong>Drop clip ${n} here</strong><span class="btn">Choose a video</span></label>
-  <div class="loaded" hidden><div class="viewer"><video playsinline muted controls preload="auto"></video><canvas aria-hidden="true" hidden></canvas></div>
-  <h3>Clip ${n}<small></small></h3>
-  <div class="trim"><label for="cut${n}">Start at <b>0:00</b></label><input type="range" id="cut${n}" min="0" max="0" step="0.1" value="0"></div>
-  <button type="button" class="quiet wide swap">Use a different clip</button></div>
-  <p class="err" role="alert" hidden></p></div>`;
 
 /**
  * lock(true) is called while measuring, so nothing else on the page starts at the same time; it returns false if
@@ -23,71 +13,17 @@ const slotHtml = (n) => `<div class="slot" data-n="${n}">
  */
 export function setupCompare(box, { game, needGame, lock }) {
   const $ = (q) => box.querySelector(q);
-  $('.pair').innerHTML = slotHtml(1) + slotHtml(2);
+  $('.pair').innerHTML = [1, 2].map((n) => slotHtml(n, `Clip ${n}`, `Drop clip ${n} here`)).join('');
   const go = $('.go'), duel = $('.duel'), live = $('.live'), fail = (m) => { $('.pair + .err').textContent = m; $('.pair + .err').hidden = !m; };
-  const slots = [...box.querySelectorAll('.slot')].map((el, i) => ({ n: i + 1, el, q: (s) => el.querySelector(s), blob: null, url: null, rect: null, raw: null, key: '' }));
   let ctl = null;
 
   const ready = () => { go.disabled = !slots.every((s) => s.rect) || !!ctl; go.textContent = ctl ? 'Comparing your clips' : 'Compare my clips'; };
   const clear = () => { duel.hidden = true; fail(''); };
-  const wrong = (s, m) => { s.q('.err').textContent = m; s.q('.err').hidden = !m; };
-
-  async function load(s, file) {
-    if (!file || ctl) return;
-    if (file.type && !file.type.startsWith('video/')) return wrong(s, 'That file isn’t a video. Drop in an MP4, MOV or WebM clip.');
-    clear(); wrong(s, '');
-    if (s.url) URL.revokeObjectURL(s.url);
-    const mine = s.url = URL.createObjectURL(file);
-    Object.assign(s, { blob: file, rect: null, raw: null, key: '' });
-    ready();
-    const video = s.q('video');
-    s.q('.drop').hidden = true; s.q('.loaded').hidden = false;
-    s.q('h3 small').textContent = file.name ?? '';
-    try {
-      const rect = await openVideo(video, mine);
-      if (s.url !== mine) return; // another clip was picked meanwhile
-      s.rect = rect;
-      s.q('input[type=range]').max = Math.max(0, video.duration - 2).toFixed(1);
-      s.q('input[type=range]').value = 0;
-      s.q('.trim b').textContent = '0:00';
-      loadDetector();
-    } catch {
-      if (s.url !== mine) return;
-      s.q('.drop').hidden = false; s.q('.loaded').hidden = true;
-      wrong(s, 'This browser can’t open that video. Try an MP4 file, or open this page in Chrome or Edge.');
-    }
-    ready();
-  }
-  for (const s of slots) {
-    const input = s.q('input[type=file]'), cut = s.q('input[type=range]');
-    input.addEventListener('change', () => { const f = input.files[0]; input.value = ''; load(s, f); });
-    s.q('.swap').addEventListener('click', () => input.click());
-    cut.addEventListener('input', () => { s.q('video').currentTime = +cut.value; s.q('.trim b').textContent = clock(+cut.value); clear(); });
-    // Dropping here fills this side, not the big box at the top of the page.
-    for (const ev of ['dragenter', 'dragover']) s.el.addEventListener(ev, (e) => { e.preventDefault(); e.stopPropagation(); s.q('.drop').classList.add('over'); });
-    s.el.addEventListener('dragleave', (e) => { if (!s.el.contains(e.relatedTarget)) s.q('.drop').classList.remove('over'); });
-    s.el.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); s.q('.drop').classList.remove('over'); load(s, e.dataTransfer?.files?.[0]); });
-  }
+  const slots = [...box.querySelectorAll('.slot')].map((el) => makeSlot(el, { busy: () => !!ctl, changed() { clear(); ready(); } }));
   $('select').addEventListener('change', clear);
 
   async function measure(s, signal, part) {
-    const video = s.q('video'), screen = s.q('canvas'), pick = game();
-    const start = +s.q('input[type=range]').value, end = Math.min(video.duration - 0.02, start + +$('select').value);
-    // A clip that hasn't changed since last time keeps its reading.
-    const key = `${start}/${end}/${pick.id}`;
-    if (!s.raw || s.key !== key) {
-      s.raw = null;
-      video.controls = false;
-      try {
-        s.raw = await analyze(video, s.blob, { start, end, game: pick, isDemo: false, rect: s.rect, aim: { x: s.rect.x + s.rect.w / 2, y: s.rect.y + s.rect.h / 2 }, ammoBox: null, screen, signal }, {
-          onStage(text) { $('.stage-now').textContent = `Clip ${s.n}: ${text.toLowerCase()}`; },
-          onShow(p) { if (p.box !== undefined) screen.hidden = false; part(p.done); },
-        });
-        s.key = key;
-      } finally { video.controls = true; screen.hidden = true; }
-    }
-    part(1);
-    s.game = s.raw.game ? gameById(s.raw.game) : pick;
+    await s.read(game(), +$('select').value, signal, { onStage(text) { $('.stage-now').textContent = `Clip ${s.n}: ${text.toLowerCase()}`; }, part });
     s.rep = report(s.raw, { game: s.game ?? gameById('other') });
     return scores(s.rep);
   }

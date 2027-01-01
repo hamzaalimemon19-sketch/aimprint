@@ -21,6 +21,8 @@ Clips are never uploaded. Everything runs in the visitor's browser, so hosting i
 | Moves the wall of game logos in the background | `js/backdrop.js` |
 | Ranks, their badges, and which of two clips is better | `js/ranks.js` |
 | Compares two clips | `js/compare.js` |
+| The box to drop a clip into, used in two places | `js/slot.js` |
+| Reads flicks, tracking and distance from a clip for the sensitivity finder | `js/clip.js` |
 | Works out a mouse or controller sensitivity from up to 18 answers | `js/sens.js`, `js/finder.js`, `js/mouse.js` |
 | The other settings each game has for aiming | `js/extras.js` |
 | Runs the 15-second aim test | `js/aimtest.js` |

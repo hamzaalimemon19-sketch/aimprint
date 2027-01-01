@@ -250,6 +250,7 @@ function aiming(g, a, now, cm) {
  * With 'exact' also dpi, sens, own and aim: { ads, scope }. turn: one of LENGTHS, or 'cm' with cm from the mouse itself. when: 'hip' | 'ads' | 'both'.
  * others: 'yes' keeps the Roblox sensitivity. drift takes the place of room for a controller.
  * The quick ones: flick, follow, guns, hand, edge and since.
+ * saw: { part: what a clip of theirs showed }, for the answers that came from a clip.
  * Unanswered questions are left out, so it can be called after every step.
  * Returns { cm, now, exact, guess, reasons: [{ way, title, text }], g, aims, both, stuck }: g is the game to write the number in.
  */
@@ -263,8 +264,12 @@ export function match(a) {
     const p = PULL[part][a[part]];
     if (!p) continue;
     if (part === 'problem' && sights) { reasons.push({ way: p[0] === 1 ? 'To the middle' : way(p[0]), title: p[1], text: 'It happens when you aim down sights, so your aiming setting changes for this and not your main one.' }); continue; }
-    pull += Math.log(p[0]);
-    if (p[2] && p[2] !== 'No push either way.') reasons.push({ way: way(p[0]), title: p[1], text: (g.pad && THUMB[a[part]]) || p[2] });
+    // Seen in a clip counts for more than what they think happens.
+    const saw = a.saw?.[part];
+    pull += Math.log(p[0]) * (saw ? 1.3 : 1);
+    // Once it's known which way it goes wrong, that says it better.
+    if (part === 'problem' && ((a.problem === 'flicks' && PULL.flick[a.flick]?.[2]) || (a.problem === 'tracking' && PULL.follow[a.follow]?.[2]))) continue;
+    if (p[2] && p[2] !== 'No push either way.') reasons.push({ way: way(p[0]), title: (part === 'guns' && saw && { close: 'You fight up close', far: 'You fight far away' }[a.guns]) || p[1], text: `${saw ? `${saw} ` : ''}${(g.pad && THUMB[a[part]]) || p[2]}` });
   }
   let want = g.mid * Math.exp(PULLS * Math.tanh(pull / PULLS));
   // Turning right round should never need more than two swipes across the mat.
@@ -279,6 +284,9 @@ export function match(a) {
     // Whatever the other answers say, the thing they want fixed has to get better and not worse.
     if (a.problem === 'shaky' && !sights) cm = Math.max(cm, now * 1.08);
     if (a.problem === 'turn' && !sights) cm = Math.min(cm, now * 0.92);
+    const off = sights ? null : a.problem === 'flicks' ? a.flick : a.problem === 'tracking' ? a.follow : null;
+    if (off === 'past' || off === 'ahead') cm = Math.max(cm, now * 1.05);
+    if (off === 'short' || off === 'behind') cm = Math.min(cm, now * 0.95);
     cm = Math.max(least * 0.75, Math.min(cm, Math.max(most, least)));
     if (a.level) reasons.push({ way: way(cm / now), title: 'What you play on now', text: a.since === 'days' ? 'You only just started using it, so it’s easy to change.' : a.since === 'years' ? 'You’ve had it for a long time, so this doesn’t go too far from it.' : HABIT[a.level] });
   }
