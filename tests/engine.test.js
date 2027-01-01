@@ -531,10 +531,15 @@ test('crosshair: every game gets one, and it follows the answers', () => {
     assert.ok(!/NaN|undefined/.test(drawCrosshair(c) + c.code));
   }
   const val = (a) => crosshair(gameOn('mouse', 'valorant'), a).code;
-  assert.equal(val({ problem: 'flicks' }), '0;P;c;5;h;0;0t;1;0l;3;0o;2;0a;1;0m;0;0f;0;1b;0');
-  assert.match(val({ problem: 'tracking', colour: 'green' }), /c;1;h;0;d;1;z;2;/);
+  assert.equal(val({ problem: 'turn' }), '0;P;c;5;h;0;0t;2;0l;2;0o;1;0a;1;0m;0;0f;0;1b;0');
+  assert.equal(val({ problem: 'shaky' }), '0;P;c;0;o;1;0t;1;0l;4;0o;2;0a;1;0m;0;0f;0;1b;0');
+  assert.equal(val({ shape: 'dot', colour: 'green' }), '0;P;c;1;o;1;d;1;z;3;0b;0;1b;0');
   assert.equal(crosshair(gameOn('mouse', 'fortnite'), {}).rows.length, 0);
-  const cs = crosshair(gameOn('mouse', 'cs2'), { problem: 'flicks', shape: 'dotted', colour: 'pink' });
-  assert.equal(cs.best, 'small'); assert.equal(cs.id, 'dotted'); assert.equal(cs.steps.length, 3);
-  assert.equal(cs.code, 'cl_crosshairstyle 4; cl_crosshair_length 5; cl_crosshair_thickness 2; cl_crosshair_gap 5; cl_crosshairdot 1; cl_crosshaircolor 5; cl_crosshaircolor_r 255; cl_crosshaircolor_g 64; cl_crosshaircolor_b 255');
+  const cs = crosshair(gameOn('mouse', 'cs2'), { problem: 'flicks', shape: 'zywoo', colour: 'pink' });
+  assert.equal(cs.best, 'donk'); assert.equal(cs.shape.id, 'zywoo'); assert.equal(cs.steps.length, 3);
+  assert.equal(cs.code, 'cl_crosshairstyle 4; cl_crosshair_length 3; cl_crosshair_thickness 2; cl_crosshair_gap 2; cl_crosshairdot 0; cl_crosshair_drawoutline 0; cl_crosshaircolor 5; cl_crosshaircolor_r 255; cl_crosshaircolor_g 64; cl_crosshaircolor_b 255');
+  // A code only for the Marvel Rivals crosshair that has one, and every recommendation is in its own list.
+  const mr = (shape) => crosshair(gameOn('mouse', 'marvel-rivals'), { shape });
+  assert.ok(mr('dot').code && mr('dot').steps); assert.equal(mr('thin').code, null); assert.equal(mr('thin').steps, null);
+  for (const g of all) for (const a of [{ problem: 'flicks' }, { guns: 'close' }, { guns: 'far' }, { follow: 'behind' }, {}]) { const c = crosshair(g, a); assert.ok(c.list.some((q) => q.id === c.best), g.id); }
 });

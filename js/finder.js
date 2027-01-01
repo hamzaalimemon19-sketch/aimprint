@@ -2,7 +2,7 @@
 import { ROOM, sensGame, pickOf, gameOn, gamesOn, bloxOn, dpiFor, toCm, toSens, written, chart, bandOf, span, padValue, padText, padSettings, mouseSettings, match, typeOf } from './sens.js';
 import { extras } from './extras.js';
 import { canFollow, toDesk, follow } from './mouse.js';
-import { crosshair, drawCrosshair, smallCrosshair, SHAPES, COLOURS } from './crosshair.js';
+import { crosshair, drawCrosshair, smallCrosshair, COLOURS } from './crosshair.js';
 import { GRIP, TICK, gripTest, gripText, meter } from './grip.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -259,16 +259,19 @@ export function setupFinder(box, { logo, game, weak }) {
     };
     const cross = () => {
       const c = crosshair(g, a), name = open ? 'your game' : esc(g.name);
-      $('.cross').innerHTML = `<h3>Your crosshair</h3><div class="aimed"><div>${drawCrosshair(c)}<div class="tints" role="group" aria-label="Crosshair colour">${COLOURS.map(([id, label, hex]) => `<button type="button" data-tint="${id}" aria-pressed="${id === c.colour[0]}" aria-label="${label}" title="${label}"><i style="background:${hex}"></i></button>`).join('')}</div>
-          <div class="shapes" role="group" aria-label="Crosshair">${Object.entries(SHAPES).map(([id, q]) => `<button type="button" data-shape="${id}" aria-pressed="${id === c.id}">${smallCrosshair(q, c.colour[2])}<b>${q.name}</b>${id === c.best ? '<small>Best for you</small>' : ''}</button>`).join('')}</div></div>
-        <div><h4>${c.shape.name}</h4><p>${c.shape.why}</p><p>${c.note ? `${esc(c.note)} ` : ''}${c.can === 'colour' ? `In ${name} you can only change the colour. Find it in ${esc(c.where)}.` : c.can === 'none' ? 'Use this one in games that let you make your own.' : c.where ? `Make it in ${esc(c.where)}.` : `Make it in the settings of ${name}, if it has a crosshair menu.`}${c.can === 'none' ? '' : ' Pick a colour that isn’t on your map.'}</p>
-        ${c.rows.length ? `<dl class="also">${c.rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}${c.code ? `<button type="button" class="btn paste">Add crosshair</button><div class="put" role="status" hidden><p><b class="done">Copied. Now put it in ${name}:</b></p><ol>${c.steps.map((t) => `<li>${t}</li>`).join('')}</ol><code>${esc(c.code)}</code></div>` : ''}</div></div>`;
+      if (c.can === 'none') { $('.cross').innerHTML = `<h3>Your crosshair</h3><p>${esc(c.note)}</p>`; return; }
+      const free = c.can !== 'colour', title = !free ? `Use ${c.colour[1].toLowerCase()}` : c.shape.pro ? `${esc(c.shape.name)}’s crosshair` : c.shape.name;
+      $('.cross').innerHTML = `<h3>Your crosshair</h3><div class="aimed"><div>${drawCrosshair(c)}<div class="tints" role="group" aria-label="Crosshair colour">${COLOURS.map(([id, label, hex]) => `<button type="button" data-tint="${id}" aria-pressed="${id === c.colour[0]}" aria-label="${label}" title="${label}"><i style="background:${hex}"></i></button>`).join('')}</div></div>
+        <div><h4>${title}</h4><p>${free ? c.shape.why : `${c.note ? `${esc(c.note)} ` : ''}In ${name} you can only change the colour, not the shape. A bright one that isn’t on your map is easiest to see.`}</p>
+          ${free ? `<div class="shapes" role="group" aria-label="Crosshair">${c.list.map((q) => `<button type="button" data-shape="${q.id}" aria-pressed="${q.id === c.shape.id}">${smallCrosshair(q, q.id === c.shape.id ? c.colour[2] : COLOURS.find((t) => t[0] === (a.colour ?? q.colour))[2])}<b>${esc(q.name)}</b>${q.id === c.best ? '<small>Best for you</small>' : ''}</button>`).join('')}</div>` : ''}
+          ${c.code ? `<button type="button" class="btn paste">Add crosshair</button><div class="put" role="status" hidden><p><b class="done">Copied. Now put it in ${name}:</b></p><ol>${c.steps.map((t) => `<li>${t}</li>`).join('')}</ol><code>${esc(c.code)}</code></div>` : ''}</div></div>
+        <p>${c.code ? 'Or set it yourself' : 'Set it'} in ${c.where ? esc(c.where) : `the settings of ${name}, if it has a crosshair menu`}.</p><dl class="also">${c.rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
     };
     $('.cross').addEventListener('click', async (e) => {
       const b = e.target.closest('[data-tint]');
       if (b) { a.colour = b.dataset.tint; save(a); cross(); $(`[data-tint=${a.colour}]`).focus({ preventScroll: true }); return; }
       const q = e.target.closest('[data-shape]');
-      if (q) { a.shape = q.dataset.shape; save(a); cross(); $(`[data-shape=${a.shape}]`).focus({ preventScroll: true }); return; }
+      if (q) { a.shape = q.dataset.shape; delete a.colour; save(a); cross(); $(`[data-shape=${a.shape}]`).focus({ preventScroll: true }); return; }
       if (!e.target.closest('.paste')) return;
       const text = $('.put code'), said = $('.put .done');
       $('.put').hidden = false;
